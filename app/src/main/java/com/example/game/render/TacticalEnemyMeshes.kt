@@ -23,19 +23,23 @@ internal fun buildKamikazeMesh(): GlMesh {
 
 internal fun buildKnightBodyMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Towering cathedral-plate obsidian knight torso + greaves + horned great helm
-    mb.taperedBox(0f, 0.12f, 0f, 0.96f, 0.80f, 1.24f, 0.98f, 1.42f)
-    mb.taperedBox(-0.34f, -0.82f, 0f, 0.40f, 0.46f, 0.32f, 0.38f, 0.62f)
-    mb.taperedBox(0.34f, -0.82f, 0f, 0.40f, 0.46f, 0.32f, 0.38f, 0.62f)
-    // Layered angled shoulder pauldrons
-    mb.rotatedBox(-0.80f, 0.50f, 0f, 0.52f, 0.58f, 0.72f, 0f, 0f, 18f)
-    mb.rotatedBox(0.80f, 0.50f, 0f, 0.52f, 0.58f, 0.72f, 0f, 0f, -18f)
-    // Tapered horned great-helm & swept crest
-    mb.taperedBox(0f, 1.00f, 0.04f, 0.66f, 0.68f, 0.50f, 0.52f, 0.68f)
-    mb.rotatedBox(-0.36f, 1.46f, -0.04f, 0.16f, 0.58f, 0.18f, -18f, 0f, 24f)
-    mb.rotatedBox(0.36f, 1.46f, -0.04f, 0.16f, 0.58f, 0.18f, -18f, 0f, -24f)
+    // Towering cathedral-plate obsidian knight torso + gorget + greaves + horned great helm
+    mb.taperedBox(0f, 0.12f, 0f, 0.98f, 0.82f, 1.28f, 1.00f, 1.44f)
+    mb.taperedBox(0f, 0.68f, 0.08f, 1.06f, 0.88f, 0.88f, 0.78f, 0.28f)
+    mb.taperedBox(-0.34f, -0.82f, 0f, 0.42f, 0.48f, 0.32f, 0.38f, 0.62f)
+    mb.taperedBox(0.34f, -0.82f, 0f, 0.42f, 0.48f, 0.32f, 0.38f, 0.62f)
+    // Layered angled shoulder pauldrons & spikes
+    mb.rotatedBox(-0.82f, 0.52f, 0f, 0.54f, 0.60f, 0.74f, 0f, 0f, 18f)
+    mb.rotatedBox(0.82f, 0.52f, 0f, 0.54f, 0.60f, 0.74f, 0f, 0f, -18f)
+    mb.taperedBox(-0.92f, 0.92f, 0f, 0.22f, 0.22f, 0.04f, 0.04f, 0.38f)
+    mb.taperedBox(0.92f, 0.92f, 0f, 0.22f, 0.22f, 0.04f, 0.04f, 0.38f)
+    // Tapered horned great-helm & visor ridge
+    mb.taperedBox(0f, 1.02f, 0.04f, 0.68f, 0.70f, 0.50f, 0.54f, 0.70f)
+    mb.rotatedBox(0f, 1.06f, 0.36f, 0.58f, 0.14f, 0.12f, -10f, 0f, 0f)
+    mb.rotatedBox(-0.36f, 1.48f, -0.04f, 0.16f, 0.62f, 0.18f, -18f, 0f, 24f)
+    mb.rotatedBox(0.36f, 1.48f, -0.04f, 0.16f, 0.62f, 0.18f, -18f, 0f, -24f)
     // Back weak-point crystal cradle (-Z)
-    mb.taperedBox(0f, 0.34f, -0.58f, 0.54f, 0.24f, 0.40f, 0.18f, 0.50f)
+    mb.taperedBox(0f, 0.34f, -0.58f, 0.56f, 0.26f, 0.40f, 0.18f, 0.52f)
     return mb.build()
 }
 
@@ -90,21 +94,24 @@ internal fun buildNecroMesh(): GlMesh {
 
 internal fun buildBossBodyMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Towering Lovecraftian Cathedral-Titan torso + horned mask + massive swept wings
-    mb.taperedBox(0f, 0.22f, 0f, 1.65f, 1.38f, 2.35f, 1.92f, 2.45f)
-    mb.taperedBox(0f, 1.68f, 0.14f, 1.18f, 1.16f, 0.86f, 0.88f, 1.02f)
+    // Towering Lovecraftian Cathedral-Titan torso + ribcage core cradle + horned mask + massive swept wings
+    mb.taperedBox(0f, 0.22f, 0f, 1.68f, 1.42f, 2.40f, 1.96f, 2.48f)
+    mb.taperedBox(0f, 1.68f, 0.14f, 1.22f, 1.18f, 0.88f, 0.90f, 1.06f)
+    // Cathedral shoulder spires
+    mb.taperedBox(-1.18f, 1.64f, 0.04f, 0.44f, 0.44f, 0.08f, 0.08f, 0.96f)
+    mb.taperedBox(1.18f, 1.64f, 0.04f, 0.44f, 0.44f, 0.08f, 0.08f, 0.96f)
     // Swept cathedral crown horns
-    mb.rotatedBox(-0.66f, 2.42f, 0.04f, 0.28f, 1.08f, 0.28f, -18f, 0f, 26f)
-    mb.rotatedBox(0.66f, 2.42f, 0.04f, 0.28f, 1.08f, 0.28f, -18f, 0f, -26f)
-    mb.taperedBox(0f, 2.52f, -0.14f, 0.34f, 0.36f, 0.08f, 0.10f, 1.18f)
+    mb.rotatedBox(-0.68f, 2.44f, 0.04f, 0.30f, 1.12f, 0.30f, -18f, 0f, 26f)
+    mb.rotatedBox(0.68f, 2.44f, 0.04f, 0.30f, 1.12f, 0.30f, -18f, 0f, -26f)
+    mb.taperedBox(0f, 2.54f, -0.14f, 0.36f, 0.38f, 0.08f, 0.10f, 1.24f)
     // Layered armored swept wings (left & right)
-    mb.rotatedBox(-1.68f, 0.88f, -0.26f, 1.25f, 1.85f, 0.56f, -14f, 16f, 24f)
-    mb.rotatedBox(1.68f, 0.88f, -0.26f, 1.25f, 1.85f, 0.56f, -14f, -16f, -24f)
-    mb.rotatedBox(-2.62f, 1.38f, -0.52f, 0.92f, 1.35f, 0.32f, -18f, 26f, 36f)
-    mb.rotatedBox(2.62f, 1.38f, -0.52f, 0.92f, 1.35f, 0.32f, -18f, -26f, -36f)
+    mb.rotatedBox(-1.68f, 0.88f, -0.26f, 1.28f, 1.92f, 0.56f, -14f, 16f, 24f)
+    mb.rotatedBox(1.68f, 0.88f, -0.26f, 1.28f, 1.92f, 0.56f, -14f, -16f, -24f)
+    mb.rotatedBox(-2.65f, 1.40f, -0.52f, 0.96f, 1.42f, 0.32f, -18f, 26f, 36f)
+    mb.rotatedBox(2.65f, 1.40f, -0.52f, 0.96f, 1.42f, 0.32f, -18f, -26f, -36f)
     // Floating tapering lower tail-obelisk cluster
-    mb.frustum(0f, -1.35f, 0f, 0.52f, 0.96f, 1.05f, 6)
-    mb.frustum(0f, -2.25f, 0f, 0.08f, 0.44f, 1.05f, 6)
+    mb.frustum(0f, -1.35f, 0f, 0.54f, 0.98f, 1.08f, 6)
+    mb.frustum(0f, -2.28f, 0f, 0.08f, 0.46f, 1.08f, 6)
     return mb.build()
 }
 
@@ -172,14 +179,15 @@ internal fun buildArchonMesh(): GlMesh {
 internal fun buildGrenadeLauncherMesh(): GlMesh {
     val mb = MeshBuilder()
     // Chunky beveled Abyssal Mortar rotary drum cannon pointing along -Z
-    mb.taperedBox(0f, -0.01f, 0.22f, 0.23f, 0.52f, 0.19f, 0.48f, 0.25f) // receiver
-    mb.rotatedBox(0f, 0.02f, -0.06f, 0.34f, 0.34f, 0.28f, 90f, 0f, 0f) // rotary drum chamber
-    mb.rotatedBox(0f, 0.04f, -0.44f, 0.19f, 0.19f, 0.58f, 0f, 0f, 45f) // octagonal heavy barrel
-    mb.rotatedBox(0f, 0.04f, -0.74f, 0.26f, 0.26f, 0.11f, 0f, 0f, 45f) // flared muzzle brake
+    mb.taperedBox(0f, -0.01f, 0.22f, 0.24f, 0.54f, 0.20f, 0.50f, 0.26f) // receiver
+    mb.rotatedBox(0f, 0.02f, -0.06f, 0.36f, 0.36f, 0.29f, 90f, 0f, 0f) // rotary drum chamber
+    mb.rotatedBox(0f, 0.02f, -0.06f, 0.38f, 0.38f, 0.16f, 90f, 0f, 22.5f) // drum rib cage
+    mb.rotatedBox(0f, 0.04f, -0.44f, 0.20f, 0.20f, 0.60f, 0f, 0f, 45f) // octagonal heavy barrel
+    mb.rotatedBox(0f, 0.04f, -0.75f, 0.28f, 0.28f, 0.12f, 0f, 0f, 45f) // flared muzzle brake
     // Top iron sight rail & side heat cooling fins
-    mb.box(0f, 0.22f, -0.18f, 0.06f, 0.08f, 0.62f)
-    mb.rotatedBox(-0.19f, 0.03f, -0.36f, 0.06f, 0.11f, 0.40f, 0f, 0f, 15f)
-    mb.rotatedBox(0.19f, 0.03f, -0.36f, 0.06f, 0.11f, 0.40f, 0f, 0f, -15f)
+    mb.box(0f, 0.23f, -0.18f, 0.06f, 0.09f, 0.64f)
+    mb.rotatedBox(-0.20f, 0.03f, -0.36f, 0.065f, 0.12f, 0.42f, 0f, 0f, 15f)
+    mb.rotatedBox(0.20f, 0.03f, -0.36f, 0.065f, 0.12f, 0.42f, 0f, 0f, -15f)
     return mb.build()
 }
 

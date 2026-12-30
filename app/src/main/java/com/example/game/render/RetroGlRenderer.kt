@@ -2052,9 +2052,13 @@ class RetroGlRenderer(
         val tr = (tr0 + crit * (1.0f - tr0)).coerceIn(0f, 1f)
         val tg = (tg0 + crit * (0.76f - tg0)).coerceIn(0f, 1f)
         val tb = (tb0 + crit * (0.24f - tb0)).coerceIn(0f, 1f)
-        val glow = 0.76f + simulation.handGlowPulse * 0.88f + crit * 1.15f
+        val evolved = simulation.isWeaponEvolved(simulation.activeWeapon)
+        val glow = (0.78f + simulation.handGlowPulse * 0.90f + crit * 1.15f) * (if (evolved) 1.24f else 1.0f)
+        val baseTintR = (0.44f + tr * 0.36f).coerceIn(0f, 1f)
+        val baseTintG = (0.40f + tg * 0.36f).coerceIn(0f, 1f)
+        val baseTintB = (0.46f + tb * 0.36f).coerceIn(0f, 1f)
 
-        GLES30.glUniform1f(uSpecStrength, 0.78f)
+        GLES30.glUniform1f(uSpecStrength, if (evolved) 1.05f else 0.84f)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
         Matrix.setIdentityM(modelMatrix, 0)
 
@@ -2069,7 +2073,7 @@ class RetroGlRenderer(
                 Matrix.rotateM(modelMatrix, 0, -10f + kick * 92f, 1f, 0f, 0f)
                 Matrix.rotateM(modelMatrix, 0, -10f + swayX * 140f, 0f, 1f, 0f)
                 Matrix.scaleM(modelMatrix, 0, 1.12f, 1.12f, 1.12f)
-                drawMesh(a.grenadeLauncherMesh, 0.54f, 0.50f, 0.56f, tr * glow * 0.72f, tg * glow * 0.72f, tb * glow * 0.72f)
+                drawMesh(a.grenadeLauncherMesh, baseTintR, baseTintG, baseTintB, tr * glow * 0.78f, tg * glow * 0.78f, tb * glow * 0.78f)
             }
             WeaponMode.VOID_LANCE -> {
                 Matrix.translateM(
@@ -2082,7 +2086,7 @@ class RetroGlRenderer(
                 Matrix.rotateM(modelMatrix, 0, -10f + swayX * 130f, 0f, 1f, 0f)
                 Matrix.rotateM(modelMatrix, 0, sin(worldTime * 2.2f) * 3f, 0f, 0f, 1f)
                 Matrix.scaleM(modelMatrix, 0, 1.05f, 1.05f, 1.05f)
-                drawMesh(a.fpVoidLanceMesh, 0.52f, 0.56f, 0.68f, tr * glow * 0.85f, tg * glow * 0.85f, tb * glow * 0.85f)
+                drawMesh(a.fpVoidLanceMesh, baseTintR, baseTintG, baseTintB, tr * glow * 0.88f, tg * glow * 0.88f, tb * glow * 0.88f)
             }
             WeaponMode.REAPER_SCYTHE -> {
                 Matrix.translateM(
@@ -2095,7 +2099,7 @@ class RetroGlRenderer(
                 Matrix.rotateM(modelMatrix, 0, -14f + (kick * 140f + crit * 52f) * slashSign, 0f, 1f, 0f)
                 Matrix.rotateM(modelMatrix, 0, (kick * 65f + crit * 45f) * slashSign, 0f, 0f, 1f)
                 Matrix.scaleM(modelMatrix, 0, 1.05f, 1.05f, 1.05f)
-                drawMesh(a.fpReaperScytheMesh, 0.58f, 0.54f, 0.62f, tr * glow * 0.82f, tg * glow * 0.82f, tb * glow * 0.82f)
+                drawMesh(a.fpReaperScytheMesh, baseTintR, baseTintG, baseTintB, tr * glow * 0.86f, tg * glow * 0.86f, tb * glow * 0.86f)
             }
             WeaponMode.DAGGERS -> {
                 Matrix.translateM(
@@ -2107,17 +2111,30 @@ class RetroGlRenderer(
                 Matrix.rotateM(modelMatrix, 0, -14f + kick * 65f - crit * 22f, 1f, 0f, 0f)
                 Matrix.rotateM(modelMatrix, 0, -12f + swayX * 120f + crit * 26f * slashSign, 0f, 1f, 0f)
                 Matrix.rotateM(modelMatrix, 0, crit * 34f * slashSign, 0f, 0f, 1f)
-                drawMesh(a.handMesh, 0.64f, 0.58f, 0.64f, tr * glow * 0.72f, tg * glow * 0.72f, tb * glow * 0.72f)
+                drawMesh(a.handMesh, baseTintR * 1.08f, baseTintG * 1.04f, baseTintB * 1.08f, tr * glow * 0.78f, tg * glow * 0.78f, tb * glow * 0.78f)
             }
         }
 
-        // Spinning diegetic halo ring showing Tier power & Homing presence!
+        // Spinning diegetic halo ring showing Tier power & Homing presence (plus second Astral ring when Evolved!)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
         Matrix.translateM(modelMatrix, 0, 0f, 0.02f, -0.22f)
         Matrix.rotateM(modelMatrix, 0, bobT * (78f + simulation.powerTier * 48f) + crit * 120f * slashSign, 0f, 0f, 1f)
-        val ringScale = 0.64f + (simulation.powerTier - 1) * 0.22f + (if (simulation.homingCharges > 0) 0.12f else 0f) + crit * 0.28f
+        val ringScale = 0.64f + (simulation.powerTier - 1) * 0.22f + (if (simulation.homingCharges > 0) 0.12f else 0f) + crit * 0.28f + (if (evolved) 0.18f else 0f)
         Matrix.scaleM(modelMatrix, 0, ringScale, ringScale, 1f)
         drawMesh(a.haloRingMesh, 0.2f, 0.1f, 0.1f, tr * glow * 1.45f, tg * glow * 1.45f, tb * glow * 1.45f)
+
+        if (evolved) {
+            Matrix.rotateM(modelMatrix, 0, -bobT * 195f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, 22f, 1f, 0f, 0f)
+            Matrix.scaleM(modelMatrix, 0, 1.32f, 1.32f, 1f)
+            drawMesh(
+                a.haloRingMesh,
+                0.2f, 0.2f, 0.2f,
+                (tr * 0.6f + 0.4f) * glow * 1.6f,
+                (tg * 0.6f + 0.35f) * glow * 1.6f,
+                (tb * 0.6f + 0.45f) * glow * 1.6f
+            )
+        }
 
         // Crisp multi-axis muzzle flash burst when firing Shotgun / Spray / Homing / Grenade
         val mf = simulation.muzzleFlashPulse

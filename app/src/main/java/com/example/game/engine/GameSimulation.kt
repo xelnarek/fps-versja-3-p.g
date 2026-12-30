@@ -1031,9 +1031,11 @@ class GameSimulation(
         updateCameraLook(realDt)
         updatePlayerPhysics(dt)
 
-        if (playerPos.y < GameConstants.VOID_DEATH_Y) {
-            triggerDeath(DeathReason.VOID, DeathCause.VOID)
-            return
+        if (playerPos.y < 0.25f) {
+            playerPos.y = GameConstants.PLAYER_EYE_HEIGHT
+            if (playerVel.y < 0f) playerVel.y = 0f
+            grounded = true
+            doubleJumpAvailable = true
         }
 
         updateWeapon(realDt, dt)
@@ -1277,11 +1279,29 @@ class GameSimulation(
         playerPos.y += playerVel.y * dt
         playerPos.z += playerVel.z * dt
 
-        // Arena disk collision
-        val distXZSq = playerPos.x * playerPos.x + playerPos.z * playerPos.z
-        val onDisk = distXZSq <= (GameConstants.ARENA_RADIUS + 0.35f) * (GameConstants.ARENA_RADIUS + 0.35f)
-        if (onDisk && playerPos.y <= GameConstants.PLAYER_EYE_HEIGHT && playerVel.y <= 0f &&
-            playerPos.y >= GameConstants.PLAYER_EYE_HEIGHT - 1.35f
+        // Arena edge containment barrier (prevents falling off the map during strafes, dashes, or jumps)
+        val maxRimR = GameConstants.ARENA_RADIUS - 0.68f
+        var distXZSq = playerPos.x * playerPos.x + playerPos.z * playerPos.z
+        if (distXZSq > maxRimR * maxRimR) {
+            val distXZ = sqrt(distXZSq).coerceAtLeast(1e-4f)
+            val nx = playerPos.x / distXZ
+            val nz = playerPos.z / distXZ
+            playerPos.x = nx * maxRimR
+            playerPos.z = nz * maxRimR
+            val outwardVn = playerVel.x * nx + playerVel.z * nz
+            if (outwardVn > 0f) {
+                if (outwardVn > 10.5f) {
+                    spawnBurst(playerPos.x, playerPos.y - 0.5f, playerPos.z, 4, 0.45f, 0.72f, 1.0f, 4.5f)
+                }
+                playerVel.x -= outwardVn * nx
+                playerVel.z -= outwardVn * nz
+            }
+            distXZSq = maxRimR * maxRimR
+        }
+
+        // Arena disk floor collision
+        if (playerPos.y <= GameConstants.PLAYER_EYE_HEIGHT && playerVel.y <= 0f &&
+            playerPos.y >= GameConstants.PLAYER_EYE_HEIGHT - 1.55f
         ) {
             if (!wasGrounded && playerVel.y <= -5.5f) {
                 spawnBurst(playerPos.x, 0.12f, playerPos.z, 5, 0.9f, 0.45f, 0.15f, 3.8f)
@@ -1291,7 +1311,7 @@ class GameSimulation(
             playerVel.y = 0f
             grounded = true
             doubleJumpAvailable = true
-        } else if (!onDisk || playerPos.y > GameConstants.PLAYER_EYE_HEIGHT + 0.05f) {
+        } else if (playerPos.y > GameConstants.PLAYER_EYE_HEIGHT + 0.05f) {
             grounded = false
         }
 
@@ -4555,7 +4575,7 @@ class GameSimulation(
         }
     }
 
-    private fun isWeaponEvolved(mode: WeaponMode): Boolean =
+    fun isWeaponEvolved(mode: WeaponMode): Boolean =
         (evolvedWeaponMask and (1 shl mode.ordinal)) != 0
 
     private fun isSynergyOnCooldown(): Boolean = activeSynergyPulse > 0.35f
@@ -4798,8 +4818,8 @@ class GameSimulation(
         val scoreNow = currentRunScore()
         val rankNow = com.example.game.data.RunRank.fromScore(scoreNow)
 
-        val distFromCenter = hypot(playerPos.x, playerPos.z)
-        val voidEdgeDanger = ((distFromCenter - 18.2f) / (GameConstants.ARENA_RADIUS - 18.2f)).coerceIn(0f, 1f)
+        // Rim containment barrier keeps the player on the obsidian disk cleanly without void fall-off
+        val voidEdgeDanger = 0f
         val speedXZ = hypot(playerVel.x, playerVel.z)
         val baseMaxCd = when (activeWeapon) {
             WeaponMode.DAGGERS -> if (overdriveRemaining > 0f) 0.08f else 0.21f

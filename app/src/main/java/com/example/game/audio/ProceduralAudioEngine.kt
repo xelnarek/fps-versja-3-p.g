@@ -514,6 +514,109 @@ class ProceduralAudioEngine {
         )
     }
 
+    /**
+     * Plays a crisp centered audio preview in the 3D Bestiary Tome.
+     */
+    fun playBestiaryPreview(entryId: String) {
+        when (entryId) {
+            "SKULL1" -> {
+                spawnVoice(VoiceKind.ENEMY_HIT, 0.08f, 340f, 0.48f, -0.18f, affectedByTime = false)
+                spawnVoice(VoiceKind.HIT_TICK, 0.055f, 1180f, 0.36f, 0.18f, affectedByTime = false)
+            }
+            "SKULL2" -> {
+                spawnVoice(VoiceKind.ENRAGE_STING, 0.38f, 195f, 0.56f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.CRIT_HIT, 0.14f, 1460f, 0.38f, 0.12f, affectedByTime = false)
+            }
+            "SQUID" -> {
+                spawnVoice(VoiceKind.GEM_SHATTER, 0.30f, 1380f, 0.55f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.SPAWN_BASS, 0.45f, 84f, 0.48f, 0f, affectedByTime = false)
+            }
+            "CENTIPEDE" -> {
+                spawnVoice(VoiceKind.ARMOR_CRUNCH, 0.16f, 175f, 0.52f, -0.12f, affectedByTime = false)
+                spawnVoice(VoiceKind.CENTIPEDE_SPLIT, 0.36f, 96f, 0.58f, 0.12f, affectedByTime = false)
+            }
+            "GIGAPEDE" -> {
+                spawnVoice(VoiceKind.CENTIPEDE_SPLIT, 0.54f, 70f, 0.78f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.ENRAGE_STING, 0.65f, 88f, 0.58f, 0f, affectedByTime = false)
+            }
+            "SPIDER" -> {
+                spawnVoice(VoiceKind.SPIDER_HOP, 0.11f, 165f, 0.54f, -0.14f, affectedByTime = false)
+                spawnVoice(VoiceKind.GEM_CHIME, 0.22f, 780f, 0.38f, 0.14f, affectedByTime = false)
+            }
+            "CULTIST" -> {
+                spawnVoice(VoiceKind.ELEMENTAL_BURST, 0.38f, 440f, 0.56f, 0f, affectedByTime = false, tag = 0)
+            }
+            "ABOMINATION" -> {
+                spawnVoice(VoiceKind.SPAWN_BASS, 0.62f, 54f, 0.72f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.LASER_CHARGE, 0.50f, 220f, 0.45f, 0f, affectedByTime = false)
+            }
+            "KAMIKAZE" -> {
+                spawnVoice(VoiceKind.CLUSTER_POP, 0.22f, 240f, 0.55f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.GRENADE_BLAST, 0.48f, 88f, 0.74f, 0f, affectedByTime = false)
+            }
+            "ABYSS_KNIGHT" -> {
+                spawnVoice(VoiceKind.ENEMY_DEFLECT, 0.18f, 1480f, 0.56f, -0.12f, affectedByTime = false)
+                spawnVoice(VoiceKind.ARMOR_CRUNCH, 0.18f, 118f, 0.58f, 0.12f, affectedByTime = false)
+            }
+            "SHADOW_LEAPER" -> {
+                spawnVoice(VoiceKind.FLANK_STING, 0.26f, 720f, 0.52f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.DASH_BURST, 0.20f, 340f, 0.44f, 0f, affectedByTime = false)
+            }
+            "NECRO_PRIEST" -> {
+                spawnVoice(VoiceKind.LEVEL_UP_CHORD, 0.55f, 246f, 0.46f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.ELEMENTAL_BURST, 0.36f, 1140f, 0.42f, 0f, affectedByTime = false, tag = 2)
+            }
+            "RUNIC_GOLEM" -> {
+                spawnVoice(VoiceKind.GOLEM_SLAM, 0.62f, 64f, 0.80f, 0f, affectedByTime = false)
+            }
+            "LASER_ARCHON" -> {
+                spawnVoice(VoiceKind.LASER_CHARGE, 0.45f, 290f, 0.54f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.LASER_FIRE, 0.38f, 560f, 0.60f, 0f, affectedByTime = false)
+            }
+            "ARENA_BOSS" -> {
+                spawnVoice(VoiceKind.ENRAGE_STING, 0.78f, 82f, 0.72f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.GOLEM_SLAM, 0.55f, 58f, 0.68f, 0f, affectedByTime = false)
+            }
+            else -> {
+                spawnVoice(VoiceKind.SPAWN_BASS, 0.45f, 70f, 0.55f, 0f, affectedByTime = false)
+            }
+        }
+    }
+
+    /**
+     * Plays a crisp centered weapon audio preview in the 3D Arsenal Tome.
+     */
+    fun playWeaponPreview(mode: com.example.game.engine.WeaponMode, evolved: Boolean) {
+        when (mode) {
+            com.example.game.engine.WeaponMode.DAGGERS -> {
+                spawnVoice(VoiceKind.SPRAY_SHOT, 0.08f, if (evolved) 980f else 760f, 0.42f, -0.15f, affectedByTime = false)
+                spawnVoice(VoiceKind.SPRAY_SHOT, 0.08f, if (evolved) 1140f else 880f, 0.42f, 0.15f, affectedByTime = false)
+                if (evolved) {
+                    spawnVoice(VoiceKind.LEVEL_UP_CHORD, 0.42f, 440f, 0.42f, 0f, affectedByTime = false)
+                }
+            }
+            com.example.game.engine.WeaponMode.VOID_LANCE -> {
+                spawnVoice(VoiceKind.SHOTGUN_SHOT, 0.24f, if (evolved) 210f else 180f, 0.64f, 0f, affectedByTime = false)
+                if (evolved) {
+                    spawnVoice(VoiceKind.LASER_FIRE, 0.28f, 640f, 0.48f, 0f, affectedByTime = false)
+                }
+            }
+            com.example.game.engine.WeaponMode.REAPER_SCYTHE -> {
+                spawnVoice(VoiceKind.HOMING_SHOT, 0.22f, if (evolved) 1080f else 900f, 0.46f, 0f, affectedByTime = false)
+                spawnVoice(VoiceKind.CHRONO_WHOOSH, 0.36f, 360f, 0.45f, 0f, affectedByTime = false)
+                if (evolved) {
+                    spawnVoice(VoiceKind.CRIT_HIT, 0.18f, 1340f, 0.45f, 0f, affectedByTime = false)
+                }
+            }
+            com.example.game.engine.WeaponMode.GRENADE_LAUNCHER -> {
+                spawnVoice(VoiceKind.GRENADE_LAUNCH, 0.26f, 118f, 0.64f, 0f, affectedByTime = false)
+                if (evolved) {
+                    spawnVoice(VoiceKind.GRENADE_BLAST, 0.48f, 84f, 0.68f, 0f, affectedByTime = false)
+                }
+            }
+        }
+    }
+
     private fun panOf(wx: Float, wz: Float): Float {
         val dx = wx - listenerX
         val dz = wz - listenerZ

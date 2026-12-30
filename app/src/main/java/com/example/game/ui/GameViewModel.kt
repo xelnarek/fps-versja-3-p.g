@@ -549,6 +549,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.updateSettings { it.copy(equippedTitle = title) } }
     }
 
+    fun previewBestiaryAudio(entryId: String) {
+        audio.playBestiaryPreview(entryId)
+        haptics.armorHit()
+    }
+
+    fun previewWeaponAudio(mode: com.example.game.engine.WeaponMode, evolved: Boolean) {
+        audio.playWeaponPreview(mode, evolved)
+        if (evolved) haptics.critHit() else haptics.homingShot()
+    }
+
     fun toggleMute() {
         val next = !_settings.value.isMuted
         _settings.value = _settings.value.copy(isMuted = next)

@@ -1432,6 +1432,8 @@ private fun GameHudAndOverlays(
             BestiaryAchievementsOverlay(
                 settings = settings,
                 onEquipTitle = viewModel::equipTitle,
+                onPreviewBestiaryAudio = viewModel::previewBestiaryAudio,
+                onPreviewWeaponAudio = viewModel::previewWeaponAudio,
                 onDismiss = { showCodex = false }
             )
         }
