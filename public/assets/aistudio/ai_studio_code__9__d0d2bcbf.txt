@@ -1,0 +1,107 @@
+Działaj jako starszy inżynier gier 3D (Three.js / WebGL / TypeScript) oraz DevOps build engineer.
+Zbuduj kompletny, w pełni grywalny prototyp FPS arena survival inspirowany Devil Daggers w Google AI Studio Build (React + TypeScript + Vite + Three.js + Web Audio API), skonfigurowany do eksportu jako:
+1) ZIP projektu i paczka statyczna Web (`dist/`),
+2) Windows `.exe` (Electron + electron-builder: portable oraz instalator NSIS),
+3) Android `.apk` (Capacitor + konfiguracja landscape fullscreen).
+
+WAŻNE: Nie używaj zewnętrznych modeli, tekstur, plików MP3/WAV ani płatnych assetów. Cała geometria, tekstury, animacje i dźwięki 3D mają być generowane proceduralnie w kodzie, aby gra uruchamiała się natychmiast w podglądzie AI Studio Build.
+
+==================================================
+1. RENDEROWANIE RETRO I KLIMAT
+==================================================
+- WebGLRenderer (Three.js): renderuj świat do wewnętrznej rozdzielczości 480x270 (renderer.setSize(480, 270, false), bez antialiasingu, pixelRatio = 1) i rozciągnij <canvas> na pełny ekran przez CSS `image-rendering: pixelated; image-rendering: crisp-edges;`.
+- Brak jasnego światła otoczenia: zero AmbientLight/HemisphereLight, czarne tło, gęsta czarna mgła `THREE.FogExp2(0x000000, 0.052)`.
+- Widoczność tworzą wyłącznie materiały Emissive oraz budżetowane dynamiczne `THREE.PointLight` (priorytet: dłoń gracza, kryształy Squidów, klejnoty, pociski Homing oraz ~20% zwykłych sztyletów przy Spray 100/s — brak migotania i spadków FPS na telefonach/WebGL).
+- HUD renderuj jako ostrą nakładkę HTML/CSS nad canvasem (pointer-events: none poza przyciskami).
+- Clamp klatki: `const dt = Math.min(rawDt, 0.05);`, aby przełączenie karty w przeglądarce lub lag na telefonie nie powodował tunelowania przez podłogę.
+
+==================================================
+2. ARENA I FIZYKA GRACZA (STYL QUAKE)
+==================================================
+- Arena: płaska okrągła platforma z ciemnego kamienia (promień 24 m, proceduralna geometria + proceduralna pikselowa CanvasTexture z fugami + subtelne świecące znaczniki krawędzi) zawieszona nad czarną przepaścią.
+- Spadek poniżej Y = -6.5 = natychmiastowa śmierć ("VOID").
+- Fizyka ruchu w stylu Quake (własny wektor velocity): wysokie tempo, groundFriction, groundAccel, AirAccelerate (kontrola w powietrzu i strafe-jumping), jump buffer.
+- Dagger Jump: strzał Shotgunem w dół (dot(lookDir, down) > 0.42) podczas skoku, upadku lub z ziemi dodaje silny impuls w górę oraz odrzut poziomy przeciwny do lookDir.
+- Pełne sprzątanie zasobów (geometrie, tekstury, materiały, event listeners, requestAnimationFrame, AudioContext) przy odmontowaniu komponentu.
+
+==================================================
+3. BROŃ (PRAWA DŁOŃ), POZIOMY MOCY I OBJECT POOLING
+==================================================
+- Zero GC w trakcie walki: wstępnie alokowane pule obiektów (Object Pools) dla sztyletów (min. 220), iskier FX (min. 160), klejnotów (min. 120) oraz wszystkich wrogów i jaj. Detekcja trafień przez swept segment/sphere distance check od prevPos do nextPos (zero tunelowania).
+- Sterowanie bronią:
+  * LPM szybkie kliknięcie: natychmiastowy wachlarzowy Shotgun Burst (wysokie obrażenia z bliska, wywołuje Dagger Jump, fizycznie odpycha leżące klejnoty).
+  * LPM przytrzymanie (> 0.11 s): ciągły strumień Spray z lekkim rozrzutem; użyj akumulatora dt z bezpiecznym limitem spawnu na klatkę (dla 100/s).
+  * PPM / E / Shift (od poz. 3): sztylety samonaprowadzające (Homing), zużywające 1 ładunek na sztylet i celujące w najbliższego aktywnego wroga (dla Squid — w jego słaby kryształ).
+- Dokładne 4 poziomy mocy (progresja przez klejnoty):
+  * Poz. 1 (start): 20/s Spray, 10 Shotgun, brak Homing.
+  * Poz. 2 (10 klejnotów): 20/s Spray, 20 Shotgun, brak Homing.
+  * Poz. 3 (70 klejnotów): 40/s Spray, 40 Shotgun, odblokowuje Homing (licznik ładunków Homing startuje od 0).
+  * Poz. 4 (150 niewydanych ładunków Homing po osiągnięciu poz. 3): 100/s Spray, 60 Shotgun, Homing nadal dostępny; awans resetuje licznik ładunków Homing do 0.
+- Efekty awansu i game feel: krótki slow-mo hitstop (~0.24 s w czasie realnym), akord dźwiękowy, rozbłysk FX, subtelny camera shake przy Shotgunie/Dagger Jumpie/śmierci Squida oraz wyraźna zmiana koloru, emisji, halo/pierścienia i Point Light diegetycznej prawej dłoni 3D.
+
+==================================================
+4. SYSTEM KLEJNOTÓW (KRYTYCZNA MECHANIKA)
+==================================================
+- Pokonani wrogowie upuszczają świecące czerwone klejnoty (obracający się ośmiościan + emissive + Point Light) z lekką fizyką (grawitacja, odbicie od areny, tarcie, spadanie w przepaść poza krawędzią).
+- Klejnoty są przyciągane do gracza WYŁĄCZNIE wtedy, gdy gracz NIE STRZELA.
+- Każde użycie LPM natychmiast wyłącza przyciąganie (włącznie z krótkim oknem po wystrzale).
+- Shotgun dodatkowo fizycznie odpycha leżące klejnoty od gracza (impuls radialny w stożku przed kamerą i bliskim promieniu).
+
+==================================================
+5. PRZECIWNICY I HARMONOGRAM (SPAWNDIRECTOR)
+==================================================
+- Klasa bazowa EnemyBase: dźwięk przestrzenny 3D (Web Audio PannerNode), flash przy trafieniu, krótki telegraf spawnu (~0.7 s błysku/basu przed aktywacją zabójczego kontaktu), 1 trafienie = śmierć gracza, rozdzielenie hitboxa pancerza i słabego punktu.
+- 4 typy wrogów (+ jajo pająka):
+  * Squid (Spawner): unosi się nad krawędzią i wolno obraca; jedyny słaby punkt to świecący kryształ z boku (ciało odbija strzały metalicznym dźwiękiem); co 11–14.5 s wypluwa falę Skull I; po śmierci upuszcza 3 klejnoty.
+  * Skull I: rój ścigający gracza po prostej.
+  * Skull II: szybsza czaszka robiąca uniki w bok względem nadlatujących sztyletów; po śmierci daje 1 klejnot.
+  * Centipede: wielosegmentowy wijący się wąż wychodzący z podłogi (bufor historii pozycji bez GC); każdy segment ma własny widoczny klejnot, ginie niezależnie i upuszcza 1 klejnot.
+  * Spider: skacze po arenie za leżącymi klejnotami, podkrada je i składa pulsujące jaja (SpiderEgg), z których wykluwają się małe szybkie pająki; zabicie pająka zwraca skradzione klejnoty.
+- SpawnDirector: deterministyczna tablica SpawnEvent[] (~2 minuty eskalacji) + powtarzalna pętla fal endless po zakończeniu tablicy.
+
+==================================================
+6. SYNTETYCZNY DŹWIĘK 3D (WEB AUDIO API)
+==================================================
+- Własny moduł ProceduralAudio (czysty Web Audio API, bezpieczne odblokowanie AudioContext po pierwszym kliknięciu/dotyku): SprayShot, ShotgunShot, HomingShot, GemChime, SpawnBass, EnemyHit, EnemyDeflect, EnemyDeath, HitTick (rosnący ton przy serii trafień), LevelUpChord, PlayerDeath oraz pętle SkullLoop, SquidLoop, CentipedeLoop, SpiderHop.
+- Każdy aktywny wróg i spawner ma przestrzenną pozycję `PannerNode` (logarithmic / inverse distance model, panningModel: 'HRTF' lub 'equalpower') oraz poprawną aktualizację pozycji/orientacji `AudioListener`.
+
+==================================================
+7. STEROWANIE (PC / PRZEGLĄDARKA / ANDROID)
+==================================================
+- PC / WebGL: Pointer Lock po kliknięciu w ekran, WSAD + Spacja, LPM/PPM (plus E / Shift jako fallback dla Homing), R = natychmiastowy restart. Zablokuj `contextmenu` na canvasie. Odblokuj kursor przy śmierci i `blur`/`visibilitychange`.
+- Android / Mobile: auto-wykrywanie dotyku (`window.matchMedia('(pointer: coarse)')` / `navigator.maxTouchPoints > 0` / pierwszy event `touchstart`) + przełącznik testowy w kodzie. CSS: `touch-action: none; user-scalable=no; viewport-fit=cover;`.
+- Multi-touch z pełną izolacją `pointerId`: lewa strefa drag = ruch, prawa strefa drag = kamera, przyciski dotykowe `FIRE` (klik = Shotgun, przytrzymanie = Spray), `HOMING`, `JUMP`, `R`. Sugerowana/wymuszona orientacja pozioma (landscape) pod proporcje 480x270.
+
+==================================================
+8. PĘTLA GRY I MINIMALNY HUD
+==================================================
+- Brak paska HP: 1 kontakt z wrogiem lub upadek w przepaść = natychmiastowa śmierć.
+- Zapis rekordu w `localStorage` WYŁĄCZNIE po śmierci przy pobiciu najlepszego czasu.
+- Błyskawiczny restart klawiszem `R` lub przyciskiem `R` (bez przeładowania strony: reset gracza, broni, timera, SpawnDirectora, zwrot wszystkich obiektów do puli).
+- HUD minimalny: surowy timer (`0.000`), rekord `BEST`, mały celownik oraz napis po śmierci z `[R]`. (Stan ulepszeń widać diegetycznie po dłoni.)
+
+==================================================
+9. KONFIGURACJA BUILDÓW: ZIP / WINDOWS .EXE / ANDROID .APK
+==================================================
+Wygeneruj czystą strukturę projektu gotową do pobrania jako ZIP z AI Studio Build i dalszego budowania:
+1. `vite.config.ts` z `base: './'` (wymagane dla Electron `file://` i Capacitor Android WebView) oraz `index.html` z `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">`.
+2. Windows `.exe` (Electron + electron-builder):
+   - `electron/main.cjs` (fullscreen/1280x720, ukryte menu, pełna obsługa Pointer Lock, akceleracja sprzętowa, blokada contextmenu).
+   - `electron-builder.yml` (appId, nazwa produktu, cele Windows: `nsis` oraz `portable` x64).
+   - Skrypty w `package.json`: `"build:web"`, `"build:win"`, `"electron:dev"`.
+3. Android `.apk` (Capacitor):
+   - `capacitor.config.ts` (webDir: `dist`, androidScheme: `https`, appId, appName).
+   - `public/manifest.json` (`display: "fullscreen"`, `orientation: "landscape"`).
+   - Skrypty w `package.json`: `"android:sync"`, `"android:open"`, `"android:apk"` (Gradle `assembleDebug`).
+4. GitHub Actions CI: `.github/workflows/build.yml` z 3 jobami generującymi gotowe artefakty do pobrania:
+   - `web-zip` (`dist.zip`),
+   - `windows-exe` (na `windows-latest`: plik `.exe`),
+   - `android-apk` (na `ubuntu-latest` z Java 17 i Android SDK: plik `app-debug.apk`).
+5. Krótki plik `BUILD.md` z prostą instrukcją krok po kroku: jak uruchomić grę w AI Studio, pobrać ZIP i wybudować `.exe` oraz `.apk` lokalnie lub jednym pushem przez GitHub Actions (bez potrzeby instalowania Android Studio).
+
+==================================================
+10. WYMAGANIA JAKOŚCIOWE
+==================================================
+- Podziel kod na czytelne moduły w `src/game/` (`RetroEngine.ts`, `ProceduralAssets.ts`, `ProceduralAudio.ts`, `ObjectPool.ts`, `PlayerController.ts`, `DaggerWeapon.ts`, `GemPickup.ts`, `Enemies.ts`, `SpawnDirector.ts`, `GameLoop.ts`) oraz cienki wrapper UI w `src/App.tsx`.
+- Zakaz komentarzy typu // TODO, placeholderów i skrótów — każda metoda musi być w pełni zaimplementowana i działać bez błędów TypeScript/Vite.
+- Na koniec sprawdź, czy nie ma błędów importów, konfliktów typów ani brakujących zależności w `package.json`.

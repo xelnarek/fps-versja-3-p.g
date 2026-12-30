@@ -1,0 +1,8 @@
+{
+  "name": "Remix Kapi-Kluska Infernal Wave",
+  "description": "Retro 480x270 3D arena survival FPS with Quake movement, procedural 3D audio, multi-tier dagger combat, and full touch, keyboard/mouse, and gamepad controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
