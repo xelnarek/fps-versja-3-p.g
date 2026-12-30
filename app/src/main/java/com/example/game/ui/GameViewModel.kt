@@ -175,10 +175,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             for ((k, v) in delta) {
                 if (v > 0) mergedKills[k] = (mergedKills[k] ?: 0) + v
             }
+            var updatedClasses = _settings.value.unlockedHeroClasses
+            if (newUnlocks.isNotEmpty()) {
+                for (hc in HeroClass.entries) {
+                    val achId = hc.unlockAchievementId
+                    if (achId != null && achId in newUnlocks && hc.name !in updatedClasses) {
+                        updatedClasses = repository.unlockHeroClassFree(hc)
+                        pushLiveToast("NOWA KLASA!", hc.label, hc.accentHex, isAchievement = true)
+                    }
+                }
+            }
             _settings.value = _settings.value.copy(
                 bestiaryKills = mergedKills,
                 totalLifetimeKills = nextKillsTotal,
                 unlockedAchievements = _settings.value.unlockedAchievements + newUnlocks,
+                unlockedHeroClasses = updatedClasses,
                 gemBank = _settings.value.gemBank + bonusGems
             )
             if (newUnlocks.isNotEmpty()) {
@@ -201,8 +212,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         simulation.selectedMode = s.selectedMode
         simulation.selectedDifficulty = s.selectedDifficulty
         simulation.selectedCurses = s.activeCurses
-        simulation.selectedHeroClass = s.selectedHeroClass
+        simulation.selectedHeroClass = if (s.selectedHeroClass.name in s.unlockedHeroClasses) {
+            s.selectedHeroClass
+        } else {
+            HeroClass.SHADOW_HUNTER
+        }
         simulation.equippedRelics = s.equippedRelics
+        simulation.relicLevels = s.relicLevels
         simulation.unlockedSkinNames = s.unlockedSkins + "EMBER"
         val resolvedSkin = WeaponSkin.entries.firstOrNull { it.name == s.selectedSkinName } ?: WeaponSkin.EMBER
         simulation.activeSkin = if (resolvedSkin.name in simulation.unlockedSkinNames) resolvedSkin else WeaponSkin.EMBER
@@ -258,8 +274,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             viewModelScope.launch {
                 val bonus = repository.recordProgressionDelta(emptyMap(), setOf(id))
+                var updatedClasses = _settings.value.unlockedHeroClasses
+                for (hc in HeroClass.entries) {
+                    if (hc.unlockAchievementId == id && hc.name !in updatedClasses) {
+                        updatedClasses = repository.unlockHeroClassFree(hc)
+                        pushLiveToast("NOWA KLASA!", hc.label, hc.accentHex, isAchievement = true)
+                    }
+                }
                 _settings.value = _settings.value.copy(
                     unlockedAchievements = _settings.value.unlockedAchievements + id,
+                    unlockedHeroClasses = updatedClasses,
                     gemBank = _settings.value.gemBank + bonus
                 )
             }
@@ -276,25 +300,84 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectHeroClass(heroClass: HeroClass) {
-        _settings.value = _settings.value.copy(selectedHeroClass = heroClass)
+        val current = _settings.value
+        val isUnlocked = heroClass == HeroClass.SHADOW_HUNTER || heroClass.name in current.unlockedHeroClasses
+        if (!isUnlocked) {
+            val achId = heroClass.unlockAchievementId
+            if (achId != null && achId in current.unlockedAchievements) {
+                viewModelScope.launch {
+                    val unlockedSet = repository.unlockHeroClassFree(heroClass)
+                    _settings.value = _settings.value.copy(
+                        unlockedHeroClasses = unlockedSet,
+                        selectedHeroClass = heroClass
+                    )
+                    simulation.selectedHeroClass = heroClass
+                    repository.updateSettings { it.copy(selectedHeroClass = heroClass) }
+                    audio.playLevelUpChord(3)
+                    haptics.levelUp()
+                }
+            }
+            return
+        }
+        _settings.value = current.copy(selectedHeroClass = heroClass)
         simulation.selectedHeroClass = heroClass
         viewModelScope.launch { repository.updateSettings { it.copy(selectedHeroClass = heroClass) } }
     }
 
-    fun unlockRelic(node: RelicNode) {
+    fun unlockHeroClassByGems(heroClass: HeroClass) {
         viewModelScope.launch {
-            val res = repository.unlockAndEquipRelic(node)
-            if (res != null) {
-                val (newBank, newUnlocked, newEquipped) = res
-                _settings.value = _settings.value.copy(
-                    gemBank = newBank,
-                    unlockedRelics = newUnlocked,
-                    equippedRelics = newEquipped
-                )
-                simulation.equippedRelics = newEquipped
-                audio.playLevelUpChord(2)
-                haptics.levelUp()
-            }
+            val res = repository.unlockHeroClassByGems(heroClass) ?: return@launch
+            val (newBank, newUnlocked) = res
+            _settings.value = _settings.value.copy(
+                gemBank = newBank,
+                unlockedHeroClasses = newUnlocked,
+                selectedHeroClass = heroClass
+            )
+            simulation.selectedHeroClass = heroClass
+            audio.playLevelUpChord(3)
+            haptics.levelUp()
+            pushLiveToast("ODBLOKOWANO KLASĘ!", heroClass.label, heroClass.accentHex, isAchievement = true)
+        }
+    }
+
+    fun unlockOrUpgradeRelic(node: RelicNode) {
+        viewModelScope.launch {
+            val res = repository.unlockOrUpgradeRelic(node) ?: return@launch
+            val prevLv = _settings.value.relicLevels[node.name] ?: 0
+            val newLv = res.relicLevels[node.name] ?: 1
+            _settings.value = _settings.value.copy(
+                gemBank = res.gemBank,
+                unlockedRelics = res.unlockedRelics,
+                relicLevels = res.relicLevels,
+                equippedRelics = res.equippedRelics
+            )
+            simulation.relicLevels = res.relicLevels
+            simulation.equippedRelics = res.equippedRelics
+            audio.playLevelUpChord(if (newLv >= node.maxLevel) 4 else 2)
+            haptics.levelUp()
+            val title = if (prevLv == 0) "RELIKT ODBLOKOWANY" else "RELIKT ULEPSZONY"
+            pushLiveToast(title, "${node.title} (Poz. $newLv/${node.maxLevel})", node.branch.accentHex)
+        }
+    }
+
+    fun resetRelicTree() {
+        viewModelScope.launch {
+            val refund = repository.resetRelicTree()
+            if (refund <= 0) return@launch
+            val current = _settings.value
+            val cleanedPresets = current.buildPresets.map { it.copy(equippedRelicIds = emptySet()) }
+            _settings.value = current.copy(
+                gemBank = current.gemBank + refund,
+                unlockedRelics = emptySet(),
+                relicLevels = emptyMap(),
+                equippedRelics = emptySet(),
+                buildPresets = cleanedPresets
+            )
+            simulation.relicLevels = emptyMap()
+            simulation.equippedRelics = emptySet()
+            audio.playLevelUpChord(2)
+            haptics.levelUp()
+            pushLiveToast("ZWROT KLEJNOTÓW", "+$refund klejnotów krwi", 0xFFFFD84AL)
         }
     }
 
@@ -311,6 +394,61 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _settings.value = current.copy(equippedRelics = next)
         simulation.equippedRelics = next
         viewModelScope.launch { repository.updateSettings { it.copy(equippedRelics = next) } }
+    }
+
+    fun applyBuildPreset(slotIndex: Int) {
+        val current = _settings.value
+        val preset = current.buildPresets.firstOrNull { it.slotIndex == slotIndex } ?: return
+        val targetHero = HeroClass.entries.firstOrNull { it.name == preset.heroClassName } ?: HeroClass.SHADOW_HUNTER
+        val resolvedHero = if (targetHero == HeroClass.SHADOW_HUNTER || targetHero.name in current.unlockedHeroClasses) {
+            targetHero
+        } else {
+            current.selectedHeroClass
+        }
+        val validRelics = preset.equippedRelicIds
+            .filter { it in current.unlockedRelics }
+            .take(3)
+            .toSet()
+        _settings.value = current.copy(
+            activePresetIndex = slotIndex.coerceIn(0, 2),
+            selectedHeroClass = resolvedHero,
+            equippedRelics = validRelics
+        )
+        simulation.selectedHeroClass = resolvedHero
+        simulation.equippedRelics = validRelics
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    activePresetIndex = slotIndex.coerceIn(0, 2),
+                    selectedHeroClass = resolvedHero,
+                    equippedRelics = validRelics
+                )
+            }
+        }
+    }
+
+    fun saveBuildPreset(slotIndex: Int) {
+        val current = _settings.value
+        val idx = slotIndex.coerceIn(0, 2)
+        val updatedPresets = current.buildPresets.map { p ->
+            if (p.slotIndex == idx) {
+                p.copy(
+                    heroClassName = current.selectedHeroClass.name,
+                    equippedRelicIds = current.equippedRelics.take(3).toSet()
+                )
+            } else p
+        }
+        _settings.value = current.copy(
+            buildPresets = updatedPresets,
+            activePresetIndex = idx
+        )
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(buildPresets = updatedPresets, activePresetIndex = idx)
+            }
+        }
+        val presetLabel = updatedPresets.firstOrNull { it.slotIndex == idx }?.label ?: "ZESTAW ${idx + 1}"
+        pushLiveToast("ZAPISANO ZESTAW", "$presetLabel · ${current.selectedHeroClass.shortLabel}", 0xFF33E2FF)
     }
 
     fun pauseGame() {

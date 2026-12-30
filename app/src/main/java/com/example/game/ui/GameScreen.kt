@@ -633,6 +633,21 @@ private fun GameHudAndOverlays(
                     modifier = Modifier.align(Alignment.Center)
                 )
 
+                ActiveLoadoutHudBar(
+                    heroLabel = hud.activeHeroLabel,
+                    heroAccentHex = hud.activeHeroAccentHex,
+                    badges = hud.activeRelicBadges,
+                    resonanceTitle = hud.resonanceTitle,
+                    resonancePulse = hud.resonancePulse,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .safeDrawingPadding()
+                        .padding(
+                            top = if (settings.touchPreset == com.example.game.data.TouchLayoutPreset.LEFT_HANDED) 58.dp else 10.dp,
+                            start = 10.dp
+                        )
+                )
+
                 if (settings.showFps) {
                     FpsBadge(
                         fps = hud.fps,
@@ -955,7 +970,7 @@ private fun GameHudAndOverlays(
                                 .testTag("title_loadout_button")
                         ) {
                             Text(
-                                text = "${stringResource(R.string.title_btn_loadout)} · ${settings.selectedHeroClass.shortLabel}",
+                                text = "${stringResource(R.string.title_btn_loadout)} · ${settings.selectedHeroClass.shortLabel} (${settings.equippedRelics.size}/3)",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold
@@ -1430,10 +1445,26 @@ private fun GameHudAndOverlays(
             LoadoutRelicsOverlay(
                 settings = settings,
                 onSelectClass = viewModel::selectHeroClass,
-                onUnlockRelic = viewModel::unlockRelic,
+                onUnlockClassByGems = viewModel::unlockHeroClassByGems,
+                onUnlockOrUpgradeRelic = viewModel::unlockOrUpgradeRelic,
                 onToggleEquipRelic = viewModel::toggleEquipRelic,
+                onResetRelicTree = viewModel::resetRelicTree,
+                onApplyPreset = viewModel::applyBuildPreset,
+                onSavePreset = viewModel::saveBuildPreset,
                 onDismiss = { showLoadout = false }
             )
+        }
+
+        AnimatedVisibility(
+            visible = liveToast != null && hud.phase != GamePhase.PLAYING,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(180)),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 14.dp)
+        ) {
+            LiveToastBanner(toast = liveToast)
         }
     }
 }

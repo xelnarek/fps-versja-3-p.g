@@ -212,8 +212,12 @@ data class GameSettings(
     val equippedTitle: String = "",
     val totalLifetimeKills: Int = 0,
     val selectedHeroClass: HeroClass = HeroClass.SHADOW_HUNTER,
+    val unlockedHeroClasses: Set<String> = setOf(HeroClass.SHADOW_HUNTER.name),
     val unlockedRelics: Set<String> = emptySet(),
-    val equippedRelics: Set<String> = emptySet()
+    val relicLevels: Map<String, Int> = emptyMap(),
+    val equippedRelics: Set<String> = emptySet(),
+    val buildPresets: List<BuildPreset> = defaultBuildPresets(),
+    val activePresetIndex: Int = 0
 )
 
 data class HudSnapshot(
@@ -321,6 +325,10 @@ data class HudSnapshot(
     val lavaHazardActive: Boolean = false,
     val lavaHazardWarning: Boolean = false,
     val activeHeroLabel: String = "ŁOWCA CIENI",
+    val activeHeroAccentHex: Long = 0xFF33E2FF,
+    val activeRelicBadges: List<ActiveRelicBadge> = emptyList(),
+    val resonanceTitle: String = "",
+    val resonancePulse: Float = 0f,
     val killDashPulse: Float = 0f,
     val playerYawRad: Float = 0f
 )
@@ -363,8 +371,12 @@ class SettingsRepository(private val context: Context) {
         val EQUIPPED_TITLE = stringPreferencesKey("equipped_title")
         val TOTAL_LIFETIME_KILLS = intPreferencesKey("total_lifetime_kills")
         val SELECTED_HERO_CLASS = stringPreferencesKey("selected_hero_class")
+        val UNLOCKED_HERO_CLASSES = stringPreferencesKey("unlocked_hero_classes_v1")
         val UNLOCKED_RELICS = stringPreferencesKey("unlocked_relics_v1")
+        val RELIC_LEVELS = stringPreferencesKey("relic_levels_v2")
         val EQUIPPED_RELICS = stringPreferencesKey("equipped_relics_v1")
+        val BUILD_PRESETS = stringPreferencesKey("build_presets_v1")
+        val ACTIVE_PRESET_INDEX = intPreferencesKey("active_preset_index")
     }
 
     val settingsFlow: Flow<GameSettings> = context.infernalDataStore.data
@@ -431,8 +443,12 @@ class SettingsRepository(private val context: Context) {
             equippedTitle = this[Keys.EQUIPPED_TITLE] ?: "",
             totalLifetimeKills = (this[Keys.TOTAL_LIFETIME_KILLS] ?: 0).coerceAtLeast(0),
             selectedHeroClass = decodeHeroClass(this[Keys.SELECTED_HERO_CLASS]),
+            unlockedHeroClasses = decodeHeroClassSet(this[Keys.UNLOCKED_HERO_CLASSES]),
             unlockedRelics = decodeRelicSet(this[Keys.UNLOCKED_RELICS]),
-            equippedRelics = decodeRelicSet(this[Keys.EQUIPPED_RELICS])
+            relicLevels = decodeRelicLevels(this[Keys.RELIC_LEVELS], decodeRelicSet(this[Keys.UNLOCKED_RELICS])),
+            equippedRelics = decodeRelicSet(this[Keys.EQUIPPED_RELICS]),
+            buildPresets = decodeBuildPresets(this[Keys.BUILD_PRESETS]),
+            activePresetIndex = (this[Keys.ACTIVE_PRESET_INDEX] ?: 0).coerceIn(0, 2)
         )
     }
 
@@ -532,25 +548,88 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun unlockAndEquipRelic(node: RelicNode): Triple<Int, Set<String>, Set<String>>? {
-        var result: Triple<Int, Set<String>, Set<String>>? = null
+    suspend fun unlockOrUpgradeRelic(node: RelicNode): QuadRelicResult? {
+        var result: QuadRelicResult? = null
         context.infernalDataStore.edit { prefs ->
-            val unlocked = decodeRelicSet(prefs[Keys.UNLOCKED_RELICS]).toMutableSet()
-            if (node.name in unlocked) return@edit
-            if (!node.isUnlockedOrReady(unlocked)) return@edit
+            val legacy = decodeRelicSet(prefs[Keys.UNLOCKED_RELICS])
+            val levels = decodeRelicLevels(prefs[Keys.RELIC_LEVELS], legacy).toMutableMap()
+            val curLv = levels[node.name] ?: 0
+            if (curLv == 0 && !node.isReadyToUnlock(levels)) return@edit
+            val cost = node.costForNextLevel(curLv) ?: return@edit
             val curBank = (prefs[Keys.GEM_BANK] ?: 0).coerceAtLeast(0)
-            if (curBank < node.costGems) return@edit
-            val nextBank = curBank - node.costGems
-            unlocked.add(node.name)
+            if (curBank < cost) return@edit
+            val nextBank = curBank - cost
+            val nextLv = curLv + 1
+            levels[node.name] = nextLv
+            val unlocked = levels.keys.toSet()
             val equipped = decodeRelicSet(prefs[Keys.EQUIPPED_RELICS]).toMutableSet()
-            if (equipped.size < 3) equipped.add(node.name)
+            if (curLv == 0 && equipped.size < 3) {
+                equipped.add(node.name)
+            }
             prefs[Keys.GEM_BANK] = nextBank
+            prefs[Keys.RELIC_LEVELS] = encodeRelicLevels(levels)
             prefs[Keys.UNLOCKED_RELICS] = encodeStringSet(unlocked)
             prefs[Keys.EQUIPPED_RELICS] = encodeStringSet(equipped)
-            result = Triple(nextBank, unlocked, equipped)
+            result = QuadRelicResult(nextBank, unlocked, levels, equipped)
         }
         return result
     }
+
+    suspend fun resetRelicTree(): Int {
+        var refunded = 0
+        context.infernalDataStore.edit { prefs ->
+            val legacy = decodeRelicSet(prefs[Keys.UNLOCKED_RELICS])
+            val levels = decodeRelicLevels(prefs[Keys.RELIC_LEVELS], legacy)
+            refunded = RelicNode.totalRefundGems(levels)
+            if (refunded <= 0 && levels.isEmpty()) return@edit
+            val curBank = (prefs[Keys.GEM_BANK] ?: 0).coerceAtLeast(0)
+            prefs[Keys.GEM_BANK] = curBank + refunded
+            prefs[Keys.RELIC_LEVELS] = ""
+            prefs[Keys.UNLOCKED_RELICS] = ""
+            prefs[Keys.EQUIPPED_RELICS] = ""
+            // Clear relics inside presets while preserving chosen classes
+            val cleanedPresets = decodeBuildPresets(prefs[Keys.BUILD_PRESETS]).map {
+                it.copy(equippedRelicIds = emptySet())
+            }
+            prefs[Keys.BUILD_PRESETS] = encodeBuildPresets(cleanedPresets)
+        }
+        return refunded
+    }
+
+    suspend fun unlockHeroClassByGems(heroClass: HeroClass): Pair<Int, Set<String>>? {
+        var result: Pair<Int, Set<String>>? = null
+        context.infernalDataStore.edit { prefs ->
+            val unlocked = decodeHeroClassSet(prefs[Keys.UNLOCKED_HERO_CLASSES]).toMutableSet()
+            if (heroClass.name in unlocked) return@edit
+            val curBank = (prefs[Keys.GEM_BANK] ?: 0).coerceAtLeast(0)
+            if (curBank < heroClass.unlockCostGems) return@edit
+            val nextBank = curBank - heroClass.unlockCostGems
+            unlocked.add(heroClass.name)
+            prefs[Keys.GEM_BANK] = nextBank
+            prefs[Keys.UNLOCKED_HERO_CLASSES] = encodeStringSet(unlocked)
+            prefs[Keys.SELECTED_HERO_CLASS] = heroClass.name
+            result = nextBank to unlocked
+        }
+        return result
+    }
+
+    suspend fun unlockHeroClassFree(heroClass: HeroClass): Set<String> {
+        var unlockedOut: Set<String> = emptySet()
+        context.infernalDataStore.edit { prefs ->
+            val unlocked = decodeHeroClassSet(prefs[Keys.UNLOCKED_HERO_CLASSES]).toMutableSet()
+            unlocked.add(heroClass.name)
+            prefs[Keys.UNLOCKED_HERO_CLASSES] = encodeStringSet(unlocked)
+            unlockedOut = unlocked
+        }
+        return unlockedOut
+    }
+
+    data class QuadRelicResult(
+        val gemBank: Int,
+        val unlockedRelics: Set<String>,
+        val relicLevels: Map<String, Int>,
+        val equippedRelics: Set<String>
+    )
 
     suspend fun saveBestComboIfGreater(combo: Int) {
         context.infernalDataStore.edit { prefs ->
@@ -634,8 +713,12 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.EQUIPPED_TITLE] = next.equippedTitle
             prefs[Keys.TOTAL_LIFETIME_KILLS] = next.totalLifetimeKills.coerceAtLeast(0)
             prefs[Keys.SELECTED_HERO_CLASS] = next.selectedHeroClass.name
+            prefs[Keys.UNLOCKED_HERO_CLASSES] = encodeStringSet(next.unlockedHeroClasses)
             prefs[Keys.UNLOCKED_RELICS] = encodeStringSet(next.unlockedRelics)
+            prefs[Keys.RELIC_LEVELS] = encodeRelicLevels(next.relicLevels)
             prefs[Keys.EQUIPPED_RELICS] = encodeStringSet(next.equippedRelics)
+            prefs[Keys.BUILD_PRESETS] = encodeBuildPresets(next.buildPresets)
+            prefs[Keys.ACTIVE_PRESET_INDEX] = next.activePresetIndex.coerceIn(0, 2)
         }
     }
 }

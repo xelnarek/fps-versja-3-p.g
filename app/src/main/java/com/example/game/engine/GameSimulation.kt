@@ -3,6 +3,7 @@ package com.example.game.engine
 import com.example.game.audio.GameHaptics
 import com.example.game.audio.ProceduralAudioEngine
 import com.example.game.data.ActivePerkEntry
+import com.example.game.data.ActiveRelicBadge
 import com.example.game.data.ArenaCurse
 import com.example.game.data.ArenaEventType
 import com.example.game.data.DamageDirectionMarker
@@ -331,10 +332,17 @@ class GameSimulation(
     @Volatile var selectedCurses: Set<ArenaCurse> = emptySet()
     @Volatile var selectedHeroClass: HeroClass = HeroClass.SHADOW_HUNTER
     @Volatile var equippedRelics: Set<String> = emptySet()
+    @Volatile var relicLevels: Map<String, Int> = emptyMap()
 
-    // Active class/relic snapshot & mobility/hazard states
+    // Active class/relic snapshot & mobility/hazard states (zero-GC hot path)
     private var activeHeroClass: HeroClass = HeroClass.SHADOW_HUNTER
     private var activeRelics: Set<String> = emptySet()
+    private val activeRelicLevelArr = IntArray(RelicNode.entries.size)
+    private var resonanceActive = false
+    private var resonanceTitle = ""
+    private var resonancePulse = 0f
+    private var necroKillCounter = 0
+    private var cachedActiveRelicBadges: List<ActiveRelicBadge> = emptyList()
     private var doubleJumpAvailable = true
     private var killDashCooldown = 0f
     private var killDashPulse = 0f
@@ -367,7 +375,10 @@ class GameSimulation(
     private var lavaDamageTick = 0f
     private val radarScratch = ArrayList<RadarBlip>(32)
 
-    private fun hasRelic(node: RelicNode): Boolean = node.name in activeRelics
+    private fun relicLv(node: RelicNode): Int =
+        if (node.name in activeRelics) activeRelicLevelArr[node.ordinal] else 0
+
+    private fun hasRelic(node: RelicNode): Boolean = relicLv(node) > 0
 
     // Active run mode/difficulty/curse snapshot
     private var activeMode: GameMode = GameMode.SURVIVAL
@@ -708,17 +719,43 @@ class GameSimulation(
 
         activeHeroClass = selectedHeroClass
         activeRelics = equippedRelics
+        val lvMap = relicLevels
+        for (n in RelicNode.entries) {
+            activeRelicLevelArr[n.ordinal] = (lvMap[n.name] ?: if (n.name in activeRelics) 1 else 0).coerceIn(0, n.maxLevel)
+        }
+        val resNode = RelicNode.byId(activeHeroClass.resonanceRelicId)
+        resonanceActive = resNode != null && relicLv(resNode) > 0
+        resonanceTitle = if (resonanceActive) activeHeroClass.resonanceTitle else ""
+        resonancePulse = if (resonanceActive) 1.0f else 0f
+        necroKillCounter = 0
+        cachedActiveRelicBadges = buildList {
+            for (n in RelicNode.entries) {
+                val lv = relicLv(n)
+                if (lv > 0) {
+                    add(
+                        ActiveRelicBadge(
+                            id = n.name,
+                            shortCode = n.shortCode,
+                            level = lv,
+                            branchHex = n.branch.accentHex,
+                            isResonant = resonanceActive && n.name == activeHeroClass.resonanceRelicId
+                        )
+                    )
+                }
+            }
+        }
         activeWeapon = activeHeroClass.startingWeapon
         lastSecondaryWeapon = if (activeWeapon == WeaponMode.VOID_LANCE) WeaponMode.REAPER_SCYTHE else WeaponMode.VOID_LANCE
         activePerks.clear()
         pendingPerkChoices = emptyList()
         lastPerkWave = 1
         perksTaken = 0
+        val aegisLv = relicLv(RelicNode.SOUL_AEGIS)
         wardCharges = metaLevel(MetaUpgrade.SOUL_WARD) + activeHeroClass.startingWards +
-            (if (hasRelic(RelicNode.ABYSS_CROWN)) 1 else 0)
+            (if (aegisLv >= 3) 2 else if (aegisLv >= 1) 1 else 0)
         wardInvulnTimer = 0f
         playerMaxHp = 100 + metaLevel(MetaUpgrade.BLOOD_VITALITY) * 25 + activeHeroClass.hpBonus +
-            (if (hasRelic(RelicNode.EMBER_HEART)) 20 else 0)
+            relicLv(RelicNode.EMBER_HEART) * 20
         playerHp = playerMaxHp
         damageFlash = 0f
         doubleJumpAvailable = true
@@ -948,6 +985,7 @@ class GameSimulation(
         if (killDashCooldown > 0f) killDashCooldown = (killDashCooldown - realDt).coerceAtLeast(0f)
         if (jumpPadCooldown > 0f) jumpPadCooldown = (jumpPadCooldown - realDt).coerceAtLeast(0f)
         killDashPulse = (killDashPulse - realDt * 2.8f).coerceAtLeast(0f)
+        resonancePulse = (resonancePulse - realDt * 1.45f).coerceAtLeast(0f)
         chronoFlash = (chronoFlash - realDt * 2.2f).coerceAtLeast(0f)
         damageFlash = (damageFlash - realDt * 2.8f).coerceAtLeast(0f)
         powerUpBannerPulse = (powerUpBannerPulse - realDt * 0.72f).coerceAtLeast(0f)
@@ -1165,7 +1203,7 @@ class GameSimulation(
         val hasteBonus = metaLevel(MetaUpgrade.HASTE_RUNES) * 0.07f
         val surgeSpeed = if (activeArenaEvent == ArenaEventType.BLOOD_SURGE) 0.22f else 0f
         val tideSpeed = if (bloodTideRemaining > 0f) metaLevel(MetaUpgrade.BLOOD_TIDE) * 0.08f + 0.12f else 0f
-        val relicSpeed = if (hasRelic(RelicNode.MOMENTUM_RUNE)) 0.10f else 0f
+        val relicSpeed = relicLv(RelicNode.MOMENTUM_RUNE) * 0.08f
         val frostMult = if (frostSlowRemaining > 0f) 0.62f else 1.0f
         val speedMult = (1f + perkCount(PerkType.STRAFE_PHANTOM) * 0.22f + hasteBonus + surgeSpeed + tideSpeed + activeHeroClass.speedBonus + relicSpeed) * frostMult
         val wishSpeed = wishMag.coerceAtMost(1f) * 11.4f * speedMult
@@ -1210,8 +1248,11 @@ class GameSimulation(
                 playerVel.x += wishDir.x * 2.8f
                 playerVel.z += wishDir.z * 2.8f
             }
-            val waveR = if (hasRelic(RelicNode.BLOOD_CHALICE)) 7.8f else 6.2f
-            spawnShockwave(playerPos.x, playerPos.z, maxRadius = waveR, speed = 18.5f, r = 0.22f, g = 0.96f, b = 1.0f, damage = 3.2f, isPlayerOwned = true)
+            val chaliceLv = relicLv(RelicNode.BLOOD_CHALICE)
+            val reaperRes = resonanceActive && activeHeroClass == HeroClass.REAPER_KNIGHT
+            val waveR = 6.2f + chaliceLv * 1.25f + (if (reaperRes) 2.2f else 0f)
+            val waveDmg = 3.2f * (1f + relicLv(RelicNode.ASH_WRATH) * 0.20f)
+            spawnShockwave(playerPos.x, playerPos.z, maxRadius = waveR, speed = 18.5f, r = 0.22f, g = 0.96f, b = 1.0f, damage = waveDmg, isPlayerOwned = true)
             spawnBurst(playerPos.x, playerPos.y - 1.35f, playerPos.z, 12, 0.24f, 0.96f, 1.0f, 8.2f)
             for (eb in enemyBolts) {
                 if (eb.active) {
@@ -1220,8 +1261,10 @@ class GameSimulation(
                     if (dx * dx + dz * dz <= waveR * waveR) eb.active = false
                 }
             }
-            if (hasRelic(RelicNode.BLOOD_CHALICE) || activeHeroClass == HeroClass.REAPER_KNIGHT) {
-                healPlayer(2)
+            val jumpHeal = chaliceLv * 2 + (if (activeHeroClass == HeroClass.REAPER_KNIGHT) 2 else 0) + (if (reaperRes) 3 else 0)
+            if (jumpHeal > 0) {
+                healPlayer(jumpHeal)
+                if (reaperRes) resonancePulse = 1.0f
             }
             audio.playLevelUpChord(1)
             haptics?.dash()
@@ -1354,11 +1397,11 @@ class GameSimulation(
 
         val catMult = 1f + metaLevel(MetaUpgrade.EXECUTION_CATALYST) * 0.20f
         val counterMult = if (chronoCounterRemaining > 0f) 1.50f * catMult else 1.0f
-        val relicDmg = (if (hasRelic(RelicNode.HUNTER_EYE)) 0.15f else 0f) +
-            (if (hasRelic(RelicNode.DOOM_SIGIL) && isWeaponEvolved(activeWeapon)) 0.15f else 0f)
+        val relicDmg = relicLv(RelicNode.HUNTER_EYE) * 0.10f +
+            (if (isWeaponEvolved(activeWeapon)) relicLv(RelicNode.DOOM_SIGIL) * 0.12f else 0f)
         val classWeaponBonus = when (activeWeapon) {
-            WeaponMode.GRENADE_LAUNCHER -> activeHeroClass.aoeDmgBonus
-            WeaponMode.VOID_LANCE -> activeHeroClass.critDmgBonus
+            WeaponMode.GRENADE_LAUNCHER -> activeHeroClass.aoeDmgBonus + relicLv(RelicNode.ASH_WRATH) * 0.20f
+            WeaponMode.VOID_LANCE -> activeHeroClass.critDmgBonus + relicLv(RelicNode.CRIT_BLADE) * 0.12f
             else -> 0f
         }
         val dmgMult = (1f + perkCount(PerkType.PIERCING_SIGIL) * 0.35f + metaLevel(MetaUpgrade.DAGGER_FORGE) * 0.10f + relicDmg + classWeaponBonus) * counterMult
@@ -1429,7 +1472,9 @@ class GameSimulation(
 
     private fun fireVoidLance(dmgMult: Float) {
         val evolved = isWeaponEvolved(WeaponMode.VOID_LANCE)
-        val pierce = 5 + perkCount(PerkType.PIERCING_SIGIL) * 2 + (if (evolved) 3 else 0)
+        val inqRes = if (resonanceActive && activeHeroClass == HeroClass.VOID_INQUISITOR) 3 else 0
+        val pierce = 5 + perkCount(PerkType.PIERCING_SIGIL) * 2 + (if (evolved) 3 else 0) + inqRes
+        if (inqRes > 0) resonancePulse = maxOf(resonancePulse, 0.55f)
         spawnDagger(
             lookDir.x, lookDir.y, lookDir.z,
             speed = if (evolved) 104f else 88f,
@@ -2704,8 +2749,9 @@ class GameSimulation(
     }
 
     private fun triggerChronoDodgeAttempt(wishMag: Float) {
-        dodgeCooldown = 1.65f
-        dodgeInvulnTimer = 0.34f
+        val clockLv = relicLv(RelicNode.VOID_CLOCK)
+        dodgeCooldown = (1.65f * (1f - clockLv * 0.12f)).coerceAtLeast(0.85f)
+        dodgeInvulnTimer = 0.34f + clockLv * 0.06f
         val dirX: Float
         val dirZ: Float
         if (wishMag > 0.1f) {
@@ -2754,8 +2800,9 @@ class GameSimulation(
         }
 
         if (nearMiss) {
-            chronoActiveRemaining = 2.15f
-            chronoCounterRemaining = 3.4f
+            val clockLv = relicLv(RelicNode.VOID_CLOCK)
+            chronoActiveRemaining = 2.15f + clockLv * 0.40f
+            chronoCounterRemaining = 3.4f + clockLv * 0.45f
             chronoFlash = 1.0f
             runChronoDodges++
             val tideLvl = metaLevel(MetaUpgrade.BLOOD_TIDE)
@@ -2881,9 +2928,14 @@ class GameSimulation(
             if (evolved) {
                 spawnShockwave(gx, gz, maxRadius = 8.4f, speed = 18.5f, r = 1.0f, g = 0.52f, b = 0.14f, damage = gr.damage * 0.65f, isPlayerOwned = true)
             }
-            if (frostSlowRemaining > 0f || gr.counterEmpowered) {
+            if (activeHeroClass == HeroClass.ALCHEMIST) {
+                timeRiftRemaining = maxOf(timeRiftRemaining, 1.35f)
+            }
+            if (frostSlowRemaining > 0f || gr.counterEmpowered || activeHeroClass == HeroClass.ALCHEMIST) {
                 spawnShockwave(gx, gz, maxRadius = 7.4f, speed = 17.0f, r = 0.26f, g = 0.92f, b = 1.0f, damage = gr.damage * 0.45f, isPlayerOwned = true)
-                triggerSynergyBanner("SZOK TERMICZNY!")
+                if (frostSlowRemaining > 0f || gr.counterEmpowered) {
+                    triggerSynergyBanner("SZOK TERMICZNY!")
+                }
             }
             val count = if (evolved) 8 else 5
             for (i in 0 until count) {
@@ -3631,7 +3683,7 @@ class GameSimulation(
             val distSq = dx * dx + dy * dy + dz * dz
 
             val magCount = perkCount(PerkType.BLOOD_MAGNET)
-            val siphonBonus = metaLevel(MetaUpgrade.BLOOD_SIPHON) * 0.15f
+            val siphonBonus = metaLevel(MetaUpgrade.BLOOD_SIPHON) * 0.15f + relicLv(RelicNode.ABYSS_CROWN) * 0.15f
             val magRadius = 22f * (1f + magCount * 0.55f + siphonBonus)
             val magPull = 28f * (1f + magCount * 0.45f + siphonBonus * 0.85f)
             if (canMagnetize && distSq < magRadius * magRadius) {
@@ -4238,7 +4290,11 @@ class GameSimulation(
                 else -> 34
             }
             val curseDmgMult = if (ArenaCurse.BLOOD_GLASS in activeCurses) 1.45f else 1.0f
-            val hitDamage = (rawHitDamage * activeDifficulty.enemyDmgMult * curseDmgMult).toInt().coerceAtLeast(15)
+            val aegisLv = relicLv(RelicNode.SOUL_AEGIS)
+            val lavaResist = if (cause == DeathCause.LAVA_FISSURE && aegisLv > 0) {
+                (1f - (0.10f + aegisLv * 0.20f)).coerceAtLeast(0.25f)
+            } else 1.0f
+            val hitDamage = (rawHitDamage * activeDifficulty.enemyDmgMult * curseDmgMult * lavaResist).toInt().coerceAtLeast(8)
             playerHp = (playerHp - hitDamage).coerceAtLeast(0)
             if (hasLastHitPos) {
                 pushDamageMarkerFromPos(lastHitFromX, lastHitFromZ, isExplosion = cause == DeathCause.KAMIKAZE || cause == DeathCause.SHOCKWAVE)
@@ -4286,7 +4342,8 @@ class GameSimulation(
         syncLegacyBestiaryCounts()
         val finalScore = currentRunScore()
         val baseGems = (totalGemsCollected - startingBonusGems).coerceAtLeast(0) + bossKills * 5
-        val mult = computeTotalGemMultiplier(activeMode, activeDifficulty, activeCurses)
+        val crownBonus = 1f + relicLv(RelicNode.ABYSS_CROWN) * 0.15f
+        val mult = computeTotalGemMultiplier(activeMode, activeDifficulty, activeCurses) * crownBonus
         val gemsEarnedThisRun = (baseGems * mult).toInt().coerceAtLeast(baseGems)
         lastGemsBankEarned = gemsEarnedThisRun
         runFinishedToken++
@@ -4315,7 +4372,8 @@ class GameSimulation(
         val idx = activeWeapon.ordinal
         weaponKillCounts[idx]++
         val evoDef = WeaponEvolutions.forWeapon(activeWeapon)
-        val evoThreshold = (evoDef.killThreshold - (if (hasRelic(RelicNode.DOOM_SIGIL)) 2 else 0)).coerceAtLeast(3)
+        val evoReduction = relicLv(RelicNode.EVO_BRAND) + relicLv(RelicNode.DOOM_SIGIL)
+        val evoThreshold = (evoDef.killThreshold - evoReduction).coerceAtLeast(3)
         if (!isWeaponEvolved(activeWeapon) && weaponKillCounts[idx] >= evoThreshold) {
             evolvedWeaponMask = evolvedWeaponMask or (1 shl idx)
             levelUpFlash = 1.0f
@@ -4328,13 +4386,36 @@ class GameSimulation(
                 healPlayer(12)
             }
         }
+        // Necromancer passive: Widmowy Orszak (every 5th kill unleashes soul wave; every 25th restores +1 Ward)
+        if (activeHeroClass == HeroClass.NECROMANCER) {
+            necroKillCounter++
+            if (necroKillCounter % 5 == 0) {
+                spawnShockwave(playerPos.x, playerPos.z, maxRadius = 8.8f, speed = 20f, r = 0.68f, g = 0.30f, b = 1.0f, damage = 4.6f, isPlayerOwned = true)
+                for (eb in enemyBolts) {
+                    if (eb.active && eb.pos.distanceSqTo(playerPos) <= 9.0f * 9.0f) eb.active = false
+                }
+                if (resonanceActive) {
+                    weaponKillCounts[idx]++
+                    resonancePulse = 1.0f
+                }
+            }
+            if (necroKillCounter % 25 == 0 && wardCharges < 4) {
+                wardCharges++
+                powerUpBanner = "PAKTOWA TARCZA +1"
+                powerUpBannerPulse = 1.0f
+            }
+        }
         // Auto Kill-Dash in movement direction on kill
         if (lastWishMag > 0.1f && killDashCooldown <= 0f) {
-            val dashBoost = 10.6f * (1f + activeHeroClass.killDashBonus + (if (hasRelic(RelicNode.MOMENTUM_RUNE)) 0.22f else 0f))
+            val dashBoost = 10.6f * (1f + activeHeroClass.killDashBonus + relicLv(RelicNode.MOMENTUM_RUNE) * 0.12f)
             playerVel.x += wishDir.x * dashBoost
             playerVel.z += wishDir.z * dashBoost
             killDashCooldown = 1.15f
             killDashPulse = 1.0f
+            if (resonanceActive && activeHeroClass == HeroClass.SHADOW_HUNTER) {
+                dodgeCooldown = (dodgeCooldown * 0.75f).coerceAtLeast(0f)
+                resonancePulse = 1.0f
+            }
             spawnBurst(playerPos.x, playerPos.y - 0.65f, playerPos.z, 8, 0.22f, 0.94f, 1.0f, 7.0f)
         }
         if (chronoCounterRemaining > 0f && !isSynergyOnCooldown()) {
@@ -4358,24 +4439,42 @@ class GameSimulation(
         prop.hitFlash = 1.0f
         if (prop.hp > 0f) return
         prop.active = false
-        prop.respawnTimer = if (prop.isBarrel) 18.0f else 22.0f
+        val barrelFuryLv = relicLv(RelicNode.BARREL_FURY)
+        val alchemistCd = if (activeHeroClass == HeroClass.ALCHEMIST) 3.5f else 0f
+        prop.respawnTimer = if (prop.isBarrel) {
+            (18.0f - barrelFuryLv * 2.5f - alchemistCd).coerceAtLeast(6.0f)
+        } else {
+            (22.0f - alchemistCd).coerceAtLeast(10.0f)
+        }
         if (prop.isBarrel) {
-            val blastBonus = 1f + activeHeroClass.aoeDmgBonus + (if (hasRelic(RelicNode.EMBER_HEART)) 0.25f else 0f)
+            val blastBonus = 1f + activeHeroClass.aoeDmgBonus + relicLv(RelicNode.ASH_WRATH) * 0.20f
             val blastDmg = 14.5f * blastBonus
+            val blastRadius = 6.8f * (1f + barrelFuryLv * 0.20f)
             audio.playGrenadeBlast(prop.homeX, 1.0f, prop.homeZ, isCluster = false)
             haptics?.grenadeBlast(isCluster = false)
             cameraShake = (cameraShake + 0.36f).coerceAtMost(0.9f)
             spawnBurst(prop.homeX, 1.0f, prop.homeZ, 26, 1.0f, 0.38f, 0.08f, 13.5f)
             spawnImpactRing(prop.homeX, 0.35f, prop.homeZ, 1.0f, 0.45f, 0.12f, 1.8f, 0.42f)
-            spawnShockwave(prop.homeX, prop.homeZ, maxRadius = 7.4f, speed = 18.0f, r = 1.0f, g = 0.42f, b = 0.08f, damage = 0f, isPlayerOwned = true)
-            applyPlayerAoEDamage(prop.homeX, 1.0f, prop.homeZ, 6.8f, blastDmg)
+            spawnShockwave(prop.homeX, prop.homeZ, maxRadius = blastRadius + 0.8f, speed = 18.0f, r = 1.0f, g = 0.42f, b = 0.08f, damage = 0f, isPlayerOwned = true)
+            applyPlayerAoEDamage(prop.homeX, 1.0f, prop.homeZ, blastRadius, blastDmg)
+            if (resonanceActive && activeHeroClass == HeroClass.PYROMANCER) {
+                spawnShockwave(prop.homeX, prop.homeZ, maxRadius = blastRadius + 3.2f, speed = 14.5f, r = 1.0f, g = 0.25f, b = 0.05f, damage = blastDmg * 0.45f, isPlayerOwned = true)
+                resonancePulse = 1.0f
+            }
         } else {
-            // Amethyst power crystal drops 3 blood gems + brief speed/overdrive pulse
+            // Amethyst power crystal drops 3 (+1 Alchemist) blood gems + overdrive pulse
             audio.playLevelUpChord(3)
             spawnBurst(prop.homeX, 1.35f, prop.homeZ, 18, 0.80f, 0.30f, 1.0f, 9.5f)
-            dropGems(prop.homeX, 1.35f, prop.homeZ, 3)
+            val gemCount = 3 + (if (activeHeroClass == HeroClass.ALCHEMIST) 1 else 0)
+            dropGems(prop.homeX, 1.35f, prop.homeZ, gemCount)
             overdriveRemaining = maxOf(overdriveRemaining, 3.6f)
-            powerUpBanner = "KRYSZTAŁ MOCY!"
+            if (resonanceActive && activeHeroClass == HeroClass.ALCHEMIST) {
+                timeRiftRemaining = maxOf(timeRiftRemaining, 3.4f)
+                resonancePulse = 1.0f
+                powerUpBanner = "ELIKSIR CHAOSU!"
+            } else {
+                powerUpBanner = "KRYSZTAŁ MOCY!"
+            }
             powerUpBannerPulse = 1.05f
         }
     }
@@ -4850,6 +4949,10 @@ class GameSimulation(
             lavaHazardActive = lavaHazardPhase == 2,
             lavaHazardWarning = lavaHazardPhase == 1,
             activeHeroLabel = activeHeroClass.shortLabel,
+            activeHeroAccentHex = activeHeroClass.accentHex,
+            activeRelicBadges = cachedActiveRelicBadges,
+            resonanceTitle = resonanceTitle,
+            resonancePulse = resonancePulse,
             killDashPulse = killDashPulse,
             playerYawRad = yaw
         )

@@ -51,11 +51,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.data.ActiveRelicBadge
 import com.example.game.data.DamageDirectionMarker
 import com.example.game.data.LiveToast
 import com.example.game.data.RadarBlip
 import com.example.game.data.RunRank
 import com.example.game.data.ThreatMarker
+import com.example.game.data.romanLevel
 import com.example.ui.theme.AbyssBlack
 import com.example.ui.theme.AshBone
 import com.example.ui.theme.BloodGem
@@ -1053,3 +1055,126 @@ fun LavaHazardWarningBadge(
             .testTag("hud_lava_warning")
     )
 }
+
+@Composable
+fun ActiveLoadoutHudBar(
+    heroLabel: String,
+    heroAccentHex: Long,
+    badges: List<ActiveRelicBadge>,
+    resonanceTitle: String,
+    resonancePulse: Float,
+    modifier: Modifier = Modifier
+) {
+    val heroColor = Color(heroAccentHex)
+    val resActive = resonancePulse > 0.05f && resonanceTitle.isNotEmpty()
+    val resAlpha = resonancePulse.coerceIn(0f, 1f)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalAlignment = Alignment.Start,
+        modifier = modifier.testTag("hud_active_loadout_bar")
+    ) {
+        // Active Hero Class pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .background(AbyssBlack.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+                .border(
+                    width = if (resActive) 1.5.dp else 1.dp,
+                    color = if (resActive) InfernalGold else heroColor.copy(alpha = 0.80f),
+                    shape = RoundedCornerShape(3.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("hud_active_class_badge")
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(if (resActive) InfernalGold else heroColor, RoundedCornerShape(2.5.dp))
+            )
+            Text(
+                text = heroLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = MonoFontFamily,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                ),
+                color = if (resActive) InfernalGold else heroColor
+            )
+        }
+
+        // Equipped relic chips (short code + Roman level)
+        if (badges.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                badges.forEach { badge ->
+                    val bColor = Color(badge.branchHex)
+                    val resonantNow = badge.isResonant && resActive
+                    val borderColor = when {
+                        resonantNow -> InfernalGold
+                        badge.isResonant -> InfernalGold.copy(alpha = 0.85f)
+                        else -> bColor.copy(alpha = 0.78f)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .background(
+                                color = if (resonantNow) InfernalGold.copy(alpha = 0.16f + resAlpha * 0.18f)
+                                else AbyssBlack.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(2.dp)
+                            )
+                            .border(
+                                width = if (badge.isResonant) 1.5.dp else 1.dp,
+                                color = borderColor,
+                                shape = RoundedCornerShape(2.dp)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            .testTag("hud_relic_badge_${badge.id}")
+                    ) {
+                        Text(
+                            text = badge.shortCode,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (badge.isResonant) InfernalGold else bColor
+                        )
+                        Text(
+                            text = romanLevel(badge.level),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = BoneIvory
+                        )
+                    }
+                }
+            }
+        }
+
+        // Resonance trigger callout pulse
+        if (resActive) {
+            Text(
+                text = "✦ $resonanceTitle",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = MonoFontFamily,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = InfernalGold.copy(alpha = (0.45f + resAlpha * 0.55f).coerceIn(0f, 1f)),
+                modifier = Modifier
+                    .background(AbyssBlack.copy(alpha = 0.80f), RoundedCornerShape(2.dp))
+                    .border(1.dp, InfernalGold.copy(alpha = resAlpha * 0.9f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("hud_resonance_banner")
+            )
+        }
+    }
+}
+
