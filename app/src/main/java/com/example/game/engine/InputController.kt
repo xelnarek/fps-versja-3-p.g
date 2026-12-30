@@ -42,6 +42,7 @@ class InputController {
 
     // One-shot buffered actions
     private var jumpRequested = false
+    private var dodgeRequested = false
     private var restartRequested = false
     private var pauseRequested = false
     private var cycleWeaponRequested = false
@@ -63,6 +64,7 @@ class InputController {
         var homingHeld: Boolean = false,
         var homingJustPressed: Boolean = false,
         var jumpRequested: Boolean = false,
+        var dodgeRequested: Boolean = false,
         var restartRequested: Boolean = false,
         var pauseRequested: Boolean = false,
         var cycleWeaponRequested: Boolean = false,
@@ -109,6 +111,13 @@ class InputController {
     fun triggerJump(fromTouch: Boolean) {
         synchronized(lock) {
             jumpRequested = true
+            if (fromTouch) lastInputWasTouch = true
+        }
+    }
+
+    fun triggerDodge(fromTouch: Boolean) {
+        synchronized(lock) {
+            dodgeRequested = true
             if (fromTouch) lastInputWasTouch = true
         }
     }
@@ -227,6 +236,7 @@ class InputController {
             padFireHeld = false; padFireJustPressed = false
             padHomingHeld = false; padHomingJustPressed = false
             jumpRequested = false
+            dodgeRequested = false
         }
     }
 
@@ -259,12 +269,14 @@ class InputController {
             padHomingJustPressed = false
 
             out.jumpRequested = jumpRequested
+            out.dodgeRequested = dodgeRequested
             out.restartRequested = restartRequested
             out.pauseRequested = pauseRequested
             out.cycleWeaponRequested = cycleWeaponRequested
             out.quickSwapWeaponRequested = quickSwapWeaponRequested
             out.selectWeaponIndex = selectWeaponIndex
             jumpRequested = false
+            dodgeRequested = false
             restartRequested = false
             pauseRequested = false
             cycleWeaponRequested = false

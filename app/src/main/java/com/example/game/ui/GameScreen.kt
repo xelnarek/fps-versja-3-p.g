@@ -211,6 +211,8 @@ private fun GameHudAndOverlays(
                     homingCharges = hud.homingCharges,
                     activeWeaponIndex = hud.activeWeaponIndex,
                     secondaryWeaponIndex = hud.secondaryWeaponIndex,
+                    dodgeCooldownRatio = hud.dodgeCooldownRatio,
+                    chronoActive = hud.chronoActiveRemaining > 0.05f,
                     input = viewModel.input
                 )
             }
@@ -323,7 +325,11 @@ private fun GameHudAndOverlays(
                     // Instant Quick-Swap HUD chip (Primary Daggers <-> Secondary Tier Weapon)
                     val isOnPrimary = hud.activeWeaponIndex == 0
                     val swapTargetShort = if (isOnPrimary) {
-                        if (hud.secondaryWeaponIndex == 2) "KOS" else "LNC"
+                        when (hud.secondaryWeaponIndex) {
+                            2 -> "KOS"
+                            3 -> "GRN"
+                            else -> "LNC"
+                        }
                     } else {
                         "SZT"
                     }
@@ -383,6 +389,14 @@ private fun GameHudAndOverlays(
                         )
                     }
                 }
+
+                StatusEffectsHudRow(
+                    chronoRemaining = hud.chronoActiveRemaining,
+                    counterRemaining = hud.chronoCounterRemaining,
+                    bloodTideRemaining = hud.bloodTideRemaining,
+                    frostRemaining = hud.frostSlowRemaining,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
 
                 // Multi-phase Cyclical Arena Boss HP Bar
                 if (hud.bossActive) {
@@ -844,6 +858,8 @@ private fun GameHudAndOverlays(
                 onHapticsChange = viewModel::setHapticsEnabled,
                 onAutoFireChange = viewModel::setAutoFireTouch,
                 onCrtFilterChange = viewModel::setCrtFilter,
+                onNativeResolutionChange = viewModel::setNativeResolution,
+                onReverbAmountChange = viewModel::setReverbAmount,
                 onSkinSelect = viewModel::selectWeaponSkin,
                 onOpenSkinGallery = { showSkinGallery = true },
                 onOpenGemShop = { showGemShop = true },
@@ -1073,6 +1089,8 @@ private fun GameHudAndOverlays(
                     val kn = stringResource(R.string.death_enemy_knight)
                     val lp = stringResource(R.string.death_enemy_leaper)
                     val nc = stringResource(R.string.death_enemy_necro)
+                    val gl = stringResource(R.string.death_enemy_golem)
+                    val ar = stringResource(R.string.death_enemy_archon)
                     val bs = stringResource(R.string.death_enemy_boss)
                     val mc = stringResource(R.string.death_max_combo)
                     val breakdownItems = buildList {
@@ -1083,6 +1101,8 @@ private fun GameHudAndOverlays(
                         if (db.knightKills > 0) add(kn to db.knightKills)
                         if (db.leaperKills > 0) add(lp to db.leaperKills)
                         if (db.necroKills > 0) add(nc to db.necroKills)
+                        if (db.golemKills > 0) add(gl to db.golemKills)
+                        if (db.archonKills > 0) add(ar to db.archonKills)
                         if (db.squidKills > 0) add(sq to db.squidKills)
                         if (db.centipedeKills > 0) add(cp to db.centipedeKills)
                         if (db.gigapedeKills > 0) add(gp to db.gigapedeKills)
@@ -1551,7 +1571,8 @@ private class RetroGlSurfaceView(
             KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN -> input.setKeyMove(s = down)
             KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT -> input.setKeyMove(a = down)
             KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT -> input.setKeyMove(d = down)
-            KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> input.setKeyHoming(down)
+            KeyEvent.KEYCODE_E -> input.setKeyHoming(down)
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_BUTTON_THUMBL -> if (down && !repeat) input.triggerDodge(fromTouch = false)
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (down && !repeat) input.triggerJump(fromTouch = false)
             KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_BUTTON_B -> if (down && !repeat) input.triggerRestart()
             KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_TAB -> if (down && !repeat) input.triggerCycleWeapon()
@@ -1559,6 +1580,7 @@ private class RetroGlSurfaceView(
             KeyEvent.KEYCODE_1 -> if (down && !repeat) input.triggerSelectWeapon(0)
             KeyEvent.KEYCODE_2 -> if (down && !repeat) input.triggerSelectWeapon(1)
             KeyEvent.KEYCODE_3 -> if (down && !repeat) input.triggerSelectWeapon(2)
+            KeyEvent.KEYCODE_4 -> if (down && !repeat) input.triggerSelectWeapon(3)
             KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_BUTTON_START -> if (down && !repeat) input.triggerPause()
             KeyEvent.KEYCODE_BUTTON_R1 -> input.setGamepadFire(down)
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_X -> input.setGamepadHoming(down)

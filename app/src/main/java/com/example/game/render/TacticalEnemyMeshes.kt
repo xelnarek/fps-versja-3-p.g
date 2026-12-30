@@ -111,3 +111,76 @@ internal fun buildBossCrownMesh(): GlMesh {
     }
     return mb.build()
 }
+
+internal fun buildGolemBodyMesh(): GlMesh {
+    val mb = MeshBuilder()
+    // Massive runic monolith torso with shoulder pylons and heavy pillar legs
+    mb.box(0f, 0.25f, 0f, 1.85f, 1.95f, 1.42f)
+    mb.box(-0.56f, -1.05f, 0f, 0.58f, 0.92f, 0.64f)
+    mb.box(0.56f, -1.05f, 0f, 0.58f, 0.92f, 0.64f)
+    // Heavy runic shoulder bastions
+    mb.box(-1.26f, 0.85f, 0f, 0.76f, 0.95f, 0.96f)
+    mb.box(1.26f, 0.85f, 0f, 0.76f, 0.95f, 0.96f)
+    // Massive stone gauntlet fists
+    mb.box(-1.38f, -0.22f, 0.38f, 0.62f, 1.05f, 0.68f)
+    mb.box(1.38f, -0.22f, 0.38f, 0.62f, 1.05f, 0.68f)
+    // Sunken rune head slab
+    mb.box(0f, 1.48f, 0.14f, 0.82f, 0.62f, 0.78f)
+    mb.box(-0.42f, 1.82f, 0.08f, 0.22f, 0.36f, 0.22f)
+    mb.box(0.42f, 1.82f, 0.08f, 0.22f, 0.36f, 0.22f)
+    return mb.build()
+}
+
+internal fun buildGolemSlabMesh(): GlMesh {
+    val mb = MeshBuilder()
+    // Orbiting carved stone shield slabs with central glowing rune strip
+    mb.box(0f, 0f, 0f, 0.88f, 1.42f, 0.26f)
+    mb.box(0f, 0.82f, 0f, 0.48f, 0.26f, 0.22f)
+    mb.box(0f, -0.82f, 0f, 0.48f, 0.26f, 0.22f)
+    return mb.build()
+}
+
+internal fun buildArchonMesh(): GlMesh {
+    val mb = MeshBuilder()
+    // Sleek hovering crystalline seraph-archon torso & swept prism wings
+    mb.box(0f, 0.05f, 0f, 0.74f, 1.45f, 0.68f)
+    mb.box(0f, 1.02f, 0.04f, 0.56f, 0.58f, 0.58f)
+    // Tall angled focus crest
+    mb.box(0f, 1.56f, -0.06f, 0.22f, 0.64f, 0.32f)
+    // Swept angular twin wings (left & right)
+    mb.box(-1.05f, 0.48f, -0.22f, 1.15f, 0.28f, 0.18f)
+    mb.box(-1.72f, 0.82f, -0.34f, 0.78f, 0.22f, 0.16f)
+    mb.box(-0.96f, 0.08f, -0.24f, 0.88f, 0.20f, 0.16f)
+    mb.box(1.05f, 0.48f, -0.22f, 1.15f, 0.28f, 0.18f)
+    mb.box(1.72f, 0.82f, -0.34f, 0.78f, 0.22f, 0.16f)
+    mb.box(0.96f, 0.08f, -0.24f, 0.88f, 0.20f, 0.16f)
+    // Forward twin emitter prongs framing the eye core (+Z)
+    mb.box(-0.32f, 0.22f, 0.64f, 0.14f, 0.14f, 0.76f)
+    mb.box(0.32f, 0.22f, 0.64f, 0.14f, 0.14f, 0.76f)
+    return mb.build()
+}
+
+internal fun buildGrenadeLauncherMesh(): GlMesh {
+    val mb = MeshBuilder()
+    // Chunky infernal rotary drum cannon pointing along -Z
+    mb.box(0f, 0f, 0.20f, 0.22f, 0.24f, 0.48f) // receiver
+    mb.box(0f, 0.02f, -0.06f, 0.34f, 0.34f, 0.28f) // rotary drum chamber
+    mb.box(0f, 0.04f, -0.44f, 0.18f, 0.18f, 0.54f) // heavy barrel
+    mb.box(0f, 0.04f, -0.72f, 0.24f, 0.24f, 0.10f) // flared muzzle ring
+    // Top iron sight rail & side glowing heat fins
+    mb.box(0f, 0.20f, -0.18f, 0.06f, 0.08f, 0.58f)
+    mb.box(-0.18f, 0.02f, -0.38f, 0.06f, 0.10f, 0.36f)
+    mb.box(0.18f, 0.02f, -0.38f, 0.06f, 0.10f, 0.36f)
+    return mb.build()
+}
+
+internal fun buildGrenadeMesh(): GlMesh {
+    val mb = MeshBuilder()
+    // Faceted infernal cluster orb with protruding detonation ribs
+    mb.box(0f, 0f, 0f, 0.44f, 0.44f, 0.44f)
+    mb.box(0f, 0f, 0f, 0.58f, 0.22f, 0.22f)
+    mb.box(0f, 0f, 0f, 0.22f, 0.58f, 0.22f)
+    mb.box(0f, 0f, 0f, 0.22f, 0.22f, 0.58f)
+    return mb.build()
+}
+

@@ -16,6 +16,7 @@ enum class WeaponStyleSlot(
     DAGGER_T4("P4", "SZTYLETY POZ. 4", WeaponMode.DAGGERS, 4),
     VOID_LANCE("LANCA", "LANCA OTCHŁANI", WeaponMode.VOID_LANCE, 2),
     REAPER_SCYTHE("KOSA", "KOSA ŻNIWIARZA", WeaponMode.REAPER_SCYTHE, 3),
+    GRENADE_LAUNCHER("GRAN.", "GRANATNIK OTCHŁANI", WeaponMode.GRENADE_LAUNCHER, 2),
     HOMING("SAM.", "SALWA SAMONAPR.", WeaponMode.DAGGERS, 4);
 
     companion object {
@@ -23,6 +24,7 @@ enum class WeaponStyleSlot(
             isHoming -> HOMING
             weaponKind == WeaponMode.VOID_LANCE -> VOID_LANCE
             weaponKind == WeaponMode.REAPER_SCYTHE -> REAPER_SCYTHE
+            weaponKind == WeaponMode.GRENADE_LAUNCHER -> GRENADE_LAUNCHER
             else -> forDaggerTier(tier)
         }
 
@@ -97,6 +99,10 @@ fun defaultStyleForSlot(slot: WeaponStyleSlot): WeaponSlotStyle = when (slot) {
         useCustomColor = false, r = 0.22f, g = 1.00f, b = 0.62f,
         presetId = "DEFAULT", trailStyle = TrailStyle.SMOKE, trailIntensity = 0.78f
     )
+    WeaponStyleSlot.GRENADE_LAUNCHER -> WeaponSlotStyle(
+        useCustomColor = false, r = 1.00f, g = 0.46f, b = 0.08f,
+        presetId = "DEFAULT", trailStyle = TrailStyle.SMOKE, trailIntensity = 0.85f
+    )
     WeaponStyleSlot.HOMING -> WeaponSlotStyle(
         useCustomColor = false, r = 0.82f, g = 0.32f, b = 1.00f,
         presetId = "DEFAULT", trailStyle = TrailStyle.VORTEX, trailIntensity = 0.88f
@@ -140,6 +146,15 @@ fun resolveWeaponSlotRgb(
                 outRgb[0] = (activeSkin.r * 0.55f + 0.12f).coerceAtMost(1f)
                 outRgb[1] = (activeSkin.g * 0.55f + 0.52f).coerceAtMost(1f)
                 outRgb[2] = (activeSkin.b * 0.55f + 0.28f).coerceAtMost(1f)
+            }
+        }
+        WeaponStyleSlot.GRENADE_LAUNCHER -> {
+            if (activeSkin == WeaponSkin.EMBER) {
+                outRgb[0] = 1.00f; outRgb[1] = 0.46f; outRgb[2] = 0.08f
+            } else {
+                outRgb[0] = (activeSkin.r * 0.75f + 0.25f).coerceAtMost(1f)
+                outRgb[1] = (activeSkin.g * 0.70f + 0.14f).coerceAtMost(1f)
+                outRgb[2] = (activeSkin.b * 0.55f + 0.08f).coerceAtMost(1f)
             }
         }
         WeaponStyleSlot.HOMING -> {

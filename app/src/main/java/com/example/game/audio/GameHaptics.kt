@@ -42,6 +42,36 @@ class GameHaptics(context: Context) {
 
     fun gemCrack() = pulse(durationMs = 26L, amplitude = 185)
 
+    fun grenadeLaunch() = pulse(durationMs = 42L, amplitude = 215)
+
+    fun grenadeBlast(isCluster: Boolean) {
+        if (isCluster) pulse(durationMs = 22L, amplitude = 155)
+        else pulse(durationMs = 66L, amplitude = 250)
+    }
+
+    fun dash() = pulse(durationMs = 24L, amplitude = 135)
+
+    fun chronoDodge() {
+        if (!enabled) return
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0, 26, 28, 72),
+                        intArrayOf(0, 240, 0, 170),
+                        -1
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(longArrayOf(0, 26, 28, 72), -1)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun centipedeSplit() {
         if (!enabled) return
         val v = vibrator ?: return

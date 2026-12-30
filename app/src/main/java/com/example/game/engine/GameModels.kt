@@ -32,6 +32,11 @@ object GameConstants {
     const val MAX_LEAPERS = 12
     const val MAX_NECROS = 6
     const val MAX_BOSSES = 2
+    const val MAX_GOLEMS = 6
+    const val MAX_ARCHONS = 8
+    const val MAX_GRENADES = 64
+    const val MAX_SHOCKWAVES = 16
+    const val MAX_LASER_BEAMS = 10
 
     // Exact 4-tier progression thresholds
     const val TIER2_GEMS = 10
@@ -71,7 +76,8 @@ enum class WeaponSkin(
 enum class WeaponMode(val label: String) {
     DAGGERS("SZTYLETY"),
     VOID_LANCE("LANCA"),
-    REAPER_SCYTHE("KOSA")
+    REAPER_SCYTHE("KOSA"),
+    GRENADE_LAUNCHER("GRANATNIK")
 }
 
 enum class PerkType(val title: String, val desc: String) {
@@ -108,7 +114,23 @@ enum class DeathCause(val displayName: String) {
     ABYSS_KNIGHT("RYCERZ OTCHŁANI"),
     SHADOW_LEAPER("CIEŃ-SKOCZEK"),
     NECRO_PRIEST("NEKRO-KAPŁAN"),
-    ARENA_BOSS("BOSS ARENY")
+    ARENA_BOSS("BOSS ARENY"),
+    RUNIC_GOLEM("RUNICZNY GOLEM"),
+    LASER_ARCHON("ARCHONT LASEROWY"),
+    SHOCKWAVE("FALA UDERZENIOWA"),
+    LASER_BEAM("WIĄZKA OTCHŁANI")
+}
+
+enum class ElementalAffix(
+    val label: String,
+    val r: Float,
+    val g: Float,
+    val b: Float
+) {
+    NONE("", 1f, 1f, 1f),
+    FIRE("OGNISTY", 1.00f, 0.36f, 0.08f),
+    FROST("LODOWY", 0.24f, 0.88f, 1.00f),
+    PHANTOM("WIDMOWY", 0.28f, 1.00f, 0.64f)
 }
 
 class AmbientEmberEntity {
@@ -147,6 +169,61 @@ class EnemyBoltEntity {
     var vel = Vec3()
     var life = 0f
     var radius = 0.42f
+    var isFrost = false
+    var isBossSpiral = false
+}
+
+class GrenadeEntity {
+    var active = false
+    var isCluster = false
+    var pos = Vec3()
+    var vel = Vec3()
+    var fuseTimer = 1.4f
+    var maxFuse = 1.4f
+    var bouncesLeft = 2
+    var damage = 7.5f
+    var blastRadius = 5.2f
+    var spin = 0f
+    var r = 1.0f
+    var g = 0.42f
+    var b = 0.12f
+    var trailAccum = 0f
+    var counterEmpowered = false
+}
+
+class ShockwaveEntity {
+    var active = false
+    var x = 0f
+    var y = 0.16f
+    var z = 0f
+    var radius = 0.5f
+    var maxRadius = 10f
+    var speed = 10f
+    var r = 1f
+    var g = 0.36f
+    var b = 0.1f
+    var hitPlayer = false
+    var isPlayerOwned = false
+    var damage = 0f
+    var alpha = 1f
+}
+
+class LaserBeamEntity {
+    var active = false
+    var startX = 0f
+    var startY = 2.4f
+    var startZ = 0f
+    var endX = 0f
+    var endY = 1.4f
+    var endZ = 0f
+    var warnTimer = 0.85f
+    var warnDuration = 0.85f
+    var fireTimer = 0.38f
+    var firing = false
+    var r = 1.0f
+    var g = 0.22f
+    var b = 0.76f
+    var damageApplied = false
 }
 
 class CultistEntity : EnemyBase() {
@@ -238,7 +315,9 @@ enum class EnemyKind {
     ABYSS_KNIGHT,
     SHADOW_LEAPER,
     NECRO_PRIEST,
-    ARENA_BOSS
+    ARENA_BOSS,
+    RUNIC_GOLEM,
+    LASER_ARCHON
 }
 
 enum class BossArchetype(
@@ -264,6 +343,12 @@ open class EnemyBase {
     var telegraphTimer = 0f
     var hitFlash = 0f
     var age = 0f
+    var affix = ElementalAffix.NONE
+    var affixTimer = 0f
+    var strafeDir = 1f
+    var aiDodgeCooldown = 0f
+    var aiDodgeVelX = 0f
+    var aiDodgeVelZ = 0f
 
     val isLethal: Boolean
         get() = active && telegraphTimer <= 0f
@@ -379,4 +464,30 @@ class ArenaBossEntity : EnemyBase() {
     var spinAngle = 0f
     var orbitAngle = 0f
     var eyePulse = 0f
+    var spiralTimer = 3.2f
+    var beamTimer = 6.0f
+    var shieldPulse = 0f
+}
+
+class GolemEntity : EnemyBase() {
+    var stepPhase = 0f
+    var slabAngle = 0f
+    var slamCooldown = 3.4f
+    var slamPriming = false
+    var slamTimer = 0f
+    var coreWorld = Vec3()
+    var coreRadius = 0.85f
+}
+
+class ArchonEntity : EnemyBase() {
+    var orbitAngle = 0f
+    var orbitRadius = 16.5f
+    var bobPhase = 0f
+    var aimCooldown = 2.6f
+    var chargingBeam = false
+    var chargeTimer = 0f
+    var targetX = 0f
+    var targetY = 1.6f
+    var targetZ = 0f
+    var wingAngle = 0f
 }

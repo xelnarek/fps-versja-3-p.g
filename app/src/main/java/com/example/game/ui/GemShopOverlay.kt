@@ -29,7 +29,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -430,4 +433,7 @@ private fun upgradeVisuals(upgrade: MetaUpgrade): Pair<ImageVector, Color> = whe
     MetaUpgrade.BLOOD_SIPHON -> Icons.Filled.AutoAwesome to HomingViolet
     MetaUpgrade.SOUL_WARD -> Icons.Filled.Shield to Color(0xFF42D6B8)
     MetaUpgrade.ARCANE_START -> Icons.Filled.Whatshot to InfernalGold
+    MetaUpgrade.NECRO_BLAST -> Icons.Filled.LocalFireDepartment to Color(0xFFFF6A2B)
+    MetaUpgrade.BLOOD_TIDE -> Icons.Filled.WaterDrop to Color(0xFF33E2FF)
+    MetaUpgrade.EXECUTION_CATALYST -> Icons.Filled.Star to Color(0xFFFFD64A)
 }

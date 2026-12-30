@@ -71,6 +71,8 @@ data class DeathBreakdown(
     val leaperKills: Int = 0,
     val necroKills: Int = 0,
     val bossKills: Int = 0,
+    val golemKills: Int = 0,
+    val archonKills: Int = 0,
     val gemsCollected: Int = 0,
     val gemsBankEarned: Int = 0,
     val waveReached: Int = 1,
@@ -173,11 +175,13 @@ data class GameSettings(
     val lookSensitivity: Float = 1.0f,
     val sfxVolume: Float = 0.85f,
     val ambientVolume: Float = 0.65f,
+    val reverbAmount: Float = 0.58f,
     val isMuted: Boolean = false,
     val fovDegrees: Float = 92f,
     val invertY: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val autoFireTouch: Boolean = false,
+    val nativeResolution: Boolean = true,
     val crtFilterEnabled: Boolean = false,
     val selectedSkinName: String = "EMBER",
     val unlockedSkins: Set<String> = setOf("EMBER"),
@@ -269,7 +273,13 @@ data class HudSnapshot(
     val incomingAlert: String = "",
     val incomingAlertPulse: Float = 0f,
     val activeSkinName: String = "EMBER",
-    val runMedal: MedalTier = MedalTier.NONE
+    val runMedal: MedalTier = MedalTier.NONE,
+    val dodgeCooldownRatio: Float = 1f,
+    val chronoActiveRemaining: Float = 0f,
+    val chronoCounterRemaining: Float = 0f,
+    val bloodTideRemaining: Float = 0f,
+    val frostSlowRemaining: Float = 0f,
+    val grenadeCooldownRatio: Float = 1f
 )
 
 class SettingsRepository(private val context: Context) {
@@ -279,11 +289,13 @@ class SettingsRepository(private val context: Context) {
         val VOLUME = floatPreferencesKey("master_volume")
         val SFX_VOLUME = floatPreferencesKey("sfx_volume")
         val AMBIENT_VOLUME = floatPreferencesKey("ambient_volume")
+        val REVERB_AMOUNT = floatPreferencesKey("reverb_amount")
         val MUTED = booleanPreferencesKey("audio_muted")
         val FOV = floatPreferencesKey("fov_degrees")
         val INVERT_Y = booleanPreferencesKey("invert_y")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
         val AUTO_FIRE_TOUCH = booleanPreferencesKey("auto_fire_touch")
+        val NATIVE_RES = booleanPreferencesKey("native_resolution_enabled")
         val CRT_FILTER = booleanPreferencesKey("crt_filter_enabled")
         val SELECTED_SKIN = stringPreferencesKey("selected_weapon_skin")
         val UNLOCKED_SKINS = stringPreferencesKey("unlocked_weapon_skins")
@@ -329,11 +341,13 @@ class SettingsRepository(private val context: Context) {
             lookSensitivity = (this[Keys.SENSITIVITY] ?: 1.0f).coerceIn(0.35f, 2.5f),
             sfxVolume = sfxVol,
             ambientVolume = ambVol,
+            reverbAmount = (this[Keys.REVERB_AMOUNT] ?: 0.58f).coerceIn(0f, 1f),
             isMuted = this[Keys.MUTED] ?: false,
             fovDegrees = (this[Keys.FOV] ?: 92f).coerceIn(70f, 115f),
             invertY = this[Keys.INVERT_Y] ?: false,
             hapticsEnabled = this[Keys.HAPTICS] ?: true,
             autoFireTouch = this[Keys.AUTO_FIRE_TOUCH] ?: false,
+            nativeResolution = this[Keys.NATIVE_RES] ?: true,
             crtFilterEnabled = this[Keys.CRT_FILTER] ?: false,
             selectedSkinName = if (selected in unlockedSet) selected else "EMBER",
             unlockedSkins = unlockedSet,
@@ -459,12 +473,14 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SENSITIVITY] = next.lookSensitivity.coerceIn(0.35f, 2.5f)
             prefs[Keys.SFX_VOLUME] = next.sfxVolume.coerceIn(0f, 1f)
             prefs[Keys.AMBIENT_VOLUME] = next.ambientVolume.coerceIn(0f, 1f)
+            prefs[Keys.REVERB_AMOUNT] = next.reverbAmount.coerceIn(0f, 1f)
             prefs[Keys.VOLUME] = next.sfxVolume.coerceIn(0f, 1f)
             prefs[Keys.MUTED] = next.isMuted
             prefs[Keys.FOV] = next.fovDegrees.coerceIn(70f, 115f)
             prefs[Keys.INVERT_Y] = next.invertY
             prefs[Keys.HAPTICS] = next.hapticsEnabled
             prefs[Keys.AUTO_FIRE_TOUCH] = next.autoFireTouch
+            prefs[Keys.NATIVE_RES] = next.nativeResolution
             prefs[Keys.CRT_FILTER] = next.crtFilterEnabled
             prefs[Keys.SELECTED_SKIN] = next.selectedSkinName
             prefs[Keys.UNLOCKED_SKINS] = next.unlockedSkins.ifEmpty { setOf("EMBER") }.joinToString(",")

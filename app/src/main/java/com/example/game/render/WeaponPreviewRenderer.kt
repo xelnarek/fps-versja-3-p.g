@@ -265,6 +265,26 @@ class WeaponPreviewRenderer : GLSurfaceView.Renderer {
                     extraYaw = 0f, extraPitch = 14f
                 )
             }
+            WeaponMode.GRENADE_LAUNCHER -> {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+                drawTransformedWeapon(
+                    mesh = a.grenadeLauncherMesh,
+                    tx = 0f, ty = 0.08f + bobY, tz = 0.1f,
+                    yaw = yaw, pitch = pitch, roll = 0f,
+                    sx = 2.05f, sy = 2.05f, sz = 2.05f,
+                    r = activeR, g = activeG, b = activeB, pulse = pulse,
+                    extraYaw = 90f, extraPitch = -10f
+                )
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+                drawTransformedWeapon(
+                    mesh = a.grenadeMesh,
+                    tx = 0.85f, ty = -0.14f - bobY * 0.7f, tz = 0.2f,
+                    yaw = yaw + spinTime * 80f, pitch = pitch + spinTime * 45f, roll = 0f,
+                    sx = 0.85f, sy = 0.85f, sz = 0.85f,
+                    r = activeR, g = activeG, b = activeB, pulse = pulse * 1.15f,
+                    extraYaw = 0f, extraPitch = 0f
+                )
+            }
         }
 
         // 5. Animated live particle trail preview streaming from weapon core

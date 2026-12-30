@@ -20,34 +20,34 @@ class SpawnDirector {
         SpawnEvent(8.5f, EnemyKind.KAMIKAZE, -1.2f, 18.0f, 2),
         SpawnEvent(12.8f, EnemyKind.CULTIST, -1.8f, 14.5f, 1),
 
-        // Wave 2 (4..7): Shadow Leapers, Abyss Knight & Squid escalation
+        // Wave 2 (4..7): Shadow Leapers, Abyss Knight, Laser Archon & Squid escalation
         SpawnEvent(17.5f, EnemyKind.SHADOW_LEAPER, 0.9f, 17.5f, 2),
         SpawnEvent(21.5f, EnemyKind.SPIDER, -2.4f, 16.5f, 1),
         SpawnEvent(25.5f, EnemyKind.ABYSS_KNIGHT, 0.2f, 16.5f, 1),
-        SpawnEvent(30.0f, EnemyKind.SKULL2, 2.1f, 19.0f, 2),
+        SpawnEvent(30.0f, EnemyKind.LASER_ARCHON, 2.1f, 18.0f, 1),
 
         // Wave 3 (8..11): Necro-Priest + BOSS #1 (Władca Żaru) + Tendrils
         SpawnEvent(35.0f, EnemyKind.ARENA_BOSS, 0.0f, 15.5f, 1),
         SpawnEvent(39.0f, EnemyKind.NECRO_PRIEST, -1.5f, 15.0f, 1),
-        SpawnEvent(44.0f, EnemyKind.TENDRIL, 0.5f, 7.8f, 2),
+        SpawnEvent(44.0f, EnemyKind.RUNIC_GOLEM, 0.5f, 15.8f, 1),
         SpawnEvent(49.5f, EnemyKind.KAMIKAZE, 2.4f, 18.0f, 3),
 
-        // Wave 4 (12..15): Centipede, Knights & Elder Eye
+        // Wave 4 (12..15): Centipede, Knights, Archons & Elder Eye
         SpawnEvent(55.0f, EnemyKind.CENTIPEDE, 0.6f, 17.0f, 1),
         SpawnEvent(60.5f, EnemyKind.ABYSS_KNIGHT, -2.0f, 16.0f, 2),
-        SpawnEvent(65.5f, EnemyKind.SHADOW_LEAPER, 1.8f, 17.0f, 3),
+        SpawnEvent(65.5f, EnemyKind.LASER_ARCHON, 1.8f, 17.5f, 2),
         SpawnEvent(71.0f, EnemyKind.ABOMINATION, 0.0f, 16.5f, 1),
 
-        // Wave 5 (16..19): Twin Necro-Priests, Skull II & Gigapede
-        SpawnEvent(77.0f, EnemyKind.NECRO_PRIEST, 1.1f, 15.5f, 2),
+        // Wave 5 (16..19): Twin Necro-Priests, Runic Golem, Skull II & Gigapede
+        SpawnEvent(77.0f, EnemyKind.RUNIC_GOLEM, 1.1f, 15.5f, 2),
         SpawnEvent(82.0f, EnemyKind.SKULL2, -0.7f, 19.0f, 4),
         SpawnEvent(88.0f, EnemyKind.KAMIKAZE, -2.6f, 18.5f, 4),
         SpawnEvent(94.0f, EnemyKind.GIGAPEDE, -1.8f, 16.5f, 1),
 
         // Wave 6 (20..23): BOSS #2 (Kolos Otchłani) + Elite support
         SpawnEvent(102.0f, EnemyKind.ARENA_BOSS, 3.14f, 15.5f, 1),
-        SpawnEvent(107.0f, EnemyKind.SHADOW_LEAPER, -1.1f, 17.0f, 3),
-        SpawnEvent(113.0f, EnemyKind.ABYSS_KNIGHT, 2.2f, 16.0f, 2),
+        SpawnEvent(107.0f, EnemyKind.LASER_ARCHON, -1.1f, 17.5f, 2),
+        SpawnEvent(113.0f, EnemyKind.RUNIC_GOLEM, 2.2f, 16.0f, 1),
         SpawnEvent(119.0f, EnemyKind.ABOMINATION, 0.8f, 16.5f, 1)
     )
 
@@ -99,11 +99,11 @@ class SpawnDirector {
             when (cycle % 5) {
                 0 -> {
                     onSpawn(EnemyKind.NECRO_PRIEST, baseAngle, 15.0f, 2)
-                    onSpawn(EnemyKind.KAMIKAZE, baseAngle + 1.4f, 18.0f, 3)
+                    onSpawn(EnemyKind.RUNIC_GOLEM, baseAngle + 1.4f, 16.5f, 1)
                 }
                 1 -> {
                     onSpawn(EnemyKind.ABYSS_KNIGHT, baseAngle, 16.0f, 2)
-                    onSpawn(EnemyKind.SHADOW_LEAPER, baseAngle + 2.1f, 17.0f, 3)
+                    onSpawn(EnemyKind.LASER_ARCHON, baseAngle + 2.1f, 17.5f, 2)
                 }
                 2 -> {
                     onSpawn(EnemyKind.ABOMINATION, baseAngle, 16.5f, 1)
@@ -111,11 +111,11 @@ class SpawnDirector {
                 }
                 3 -> {
                     onSpawn(if (cycle >= 4) EnemyKind.GIGAPEDE else EnemyKind.CENTIPEDE, baseAngle, 16.5f, 1)
-                    onSpawn(EnemyKind.SPIDER, baseAngle + 2.5f, 16.0f, 2)
+                    onSpawn(EnemyKind.SHADOW_LEAPER, baseAngle + 2.5f, 16.0f, 3)
                 }
                 else -> {
                     onSpawn(EnemyKind.SQUID, baseAngle, 18.5f, 1)
-                    onSpawn(EnemyKind.SKULL2, baseAngle + 1.5f, 19.0f, 4 + (cycle / 3).coerceAtMost(5))
+                    onSpawn(EnemyKind.LASER_ARCHON, baseAngle + 1.1f, 17.5f, 1)
                     onSpawn(EnemyKind.KAMIKAZE, baseAngle - 1.5f, 18.0f, 3)
                 }
             }
@@ -139,6 +139,8 @@ class SpawnDirector {
                     EnemyKind.ABOMINATION -> "NADCHODZI: PRADAWNE OKO"
                     EnemyKind.ABYSS_KNIGHT -> "NADCHODZI: RYCERZ OTCHŁANI"
                     EnemyKind.NECRO_PRIEST -> "NADCHODZI: NEKRO-KAPŁAN"
+                    EnemyKind.RUNIC_GOLEM -> "NADCHODZI: RUNICZNY GOLEM"
+                    EnemyKind.LASER_ARCHON -> "NADCHODZI: ARCHONT LASEROWY"
                     EnemyKind.SKULL2 -> if (ev.count >= 4) "NADCHODZI: RÓJ ŁOWCÓW" else ""
                     else -> ""
                 }
@@ -151,8 +153,8 @@ class SpawnDirector {
                     return "NADCHODZI BOSS: ${nextBossArchetype().displayName}"
                 }
                 return when (endlessCycle % 5) {
-                    0 -> "NADCHODZI: RYTUAŁ KAPŁANÓW"
-                    1 -> "NADCHODZI: RYCERZE I SKOCZKI"
+                    0 -> "NADCHODZI: GOLEM I KAPŁANI"
+                    1 -> "NADCHODZI: ARCHONCI I RYCERZE"
                     2 -> "NADCHODZI: PRADAWNE OKO"
                     3 -> if (endlessCycle >= 4) "NADCHODZI: GIGAPED" else "NADCHODZI: STONOGA"
                     else -> "NADCHODZI: FALA $upcomingWave"

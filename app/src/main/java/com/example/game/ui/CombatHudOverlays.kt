@@ -475,7 +475,11 @@ fun BossHealthHudBar(
         alpha = 1f
     )
     val phaseBorder by animateColorAsState(
-        targetValue = if (phase >= 2) BloodGem else baseAccent,
+        targetValue = when {
+            phase >= 3 -> HomingViolet
+            phase >= 2 -> BloodGem
+            else -> baseAccent
+        },
         animationSpec = tween(durationMillis = 180),
         label = "boss_border_color"
     )
@@ -509,13 +513,23 @@ fun BossHealthHudBar(
                 color = baseAccent
             )
             Text(
-                text = stringResource(if (phase >= 2) R.string.boss_phase_2 else R.string.boss_phase_1),
+                text = stringResource(
+                    when {
+                        phase >= 3 -> R.string.boss_phase_3
+                        phase >= 2 -> R.string.boss_phase_2
+                        else -> R.string.boss_phase_1
+                    }
+                ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = MonoFontFamily,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (phase >= 2) BloodGem else BoneIvory.copy(alpha = 0.85f)
+                color = when {
+                    phase >= 3 -> HomingViolet
+                    phase >= 2 -> BloodGem
+                    else -> BoneIvory.copy(alpha = 0.85f)
+                }
             )
         }
         Text(
@@ -733,4 +747,70 @@ fun DamageVignetteOverlay(
         )
     }
 }
+
+@Composable
+fun StatusEffectsHudRow(
+    chronoRemaining: Float,
+    counterRemaining: Float,
+    bloodTideRemaining: Float,
+    frostRemaining: Float,
+    modifier: Modifier = Modifier
+) {
+    if (chronoRemaining <= 0.05f && counterRemaining <= 0.05f && bloodTideRemaining <= 0.05f && frostRemaining <= 0.05f) {
+        return
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+    ) {
+        if (chronoRemaining > 0.05f) {
+            StatusPill(
+                text = "${stringResource(R.string.hud_chrono)} ${String.format(Locale.US, "%.1fs", chronoRemaining)}",
+                accent = Color(0xFF33E2FF),
+                tag = "hud_chrono_pill"
+            )
+        }
+        if (counterRemaining > 0.05f) {
+            StatusPill(
+                text = "${stringResource(R.string.hud_counter)} ${String.format(Locale.US, "%.1fs", counterRemaining)}",
+                accent = InfernalGold,
+                tag = "hud_counter_pill"
+            )
+        }
+        if (bloodTideRemaining > 0.05f) {
+            StatusPill(
+                text = "${stringResource(R.string.hud_tide)} ${String.format(Locale.US, "%.1fs", bloodTideRemaining)}",
+                accent = BloodGem,
+                tag = "hud_tide_pill"
+            )
+        }
+        if (frostRemaining > 0.05f) {
+            StatusPill(
+                text = "${stringResource(R.string.hud_frost)} ${String.format(Locale.US, "%.1fs", frostRemaining)}",
+                accent = Color(0xFF66D8FF),
+                tag = "hud_frost_pill"
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, accent: Color, tag: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = MonoFontFamily,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold
+        ),
+        color = accent,
+        modifier = Modifier
+            .background(AbyssBlack.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+            .border(1.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag(tag)
+    )
+}
+
 

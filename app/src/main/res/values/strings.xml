@@ -159,4 +159,21 @@
     <string name="hud_event_prefix">WYDARZENIE</string>
     <string name="hud_time">CZAS</string>
     <string name="death_gems_banked">DO BANKU</string>
+    <string name="btn_dodge">UNIK</string>
+    <string name="hud_chrono">CHRONO</string>
+    <string name="hud_counter">KONTRA!</string>
+    <string name="hud_frost">MRÓZ</string>
+    <string name="hud_tide">PRZYPŁYW</string>
+    <string name="settings_resolution">OBRAZ</string>
+    <string name="settings_res_native">NATYWNY</string>
+    <string name="settings_res_retro">RETRO</string>
+    <string name="settings_reverb">POGŁOS 3D</string>
+    <string name="boss_phase_3">FAZA III · APOTEOZA</string>
+    <string name="death_enemy_golem">GOLEM</string>
+    <string name="death_enemy_archon">ARCHONT</string>
+    <string name="cause_golem">RUNICZNY GOLEM</string>
+    <string name="cause_archon">ARCHONT LASEROWY</string>
+    <string name="cause_shockwave">FALA UDERZENIOWA</string>
+    <string name="cause_laser">WIĄZKA OTCHŁANI</string>
+    <string name="controls_hint_v2">KB+M: WASD · SPACJA · SHIFT(UNIK) · LPM/PPM/E · 1-4/Q/F · R · ESC  |  PAD: LS/RS · RT · LT/X · LB/B · Y · A · START</string>
 </resources>

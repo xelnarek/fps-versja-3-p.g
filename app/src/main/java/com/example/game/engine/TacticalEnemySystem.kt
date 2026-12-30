@@ -23,7 +23,9 @@ internal interface TacticalCombatHost {
     fun spawnTelegraph(x: Float, z: Float, r: Float, g: Float, b: Float)
     fun spawnBurst(x: Float, y: Float, z: Float, count: Int, r: Float, g: Float, b: Float, speed: Float)
     fun spawnFinisher(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, heavy: Boolean)
-    fun spawnEnemyBolt(x: Float, y: Float, z: Float, tx: Float, ty: Float, tz: Float, speed: Float)
+    fun spawnEnemyBolt(x: Float, y: Float, z: Float, tx: Float, ty: Float, tz: Float, speed: Float, isFrost: Boolean = false, isBossSpiral: Boolean = false)
+    fun spawnShockwave(x: Float, z: Float, maxRadius: Float, speed: Float, r: Float, g: Float, b: Float, damage: Float = 40f, isPlayerOwned: Boolean = false)
+    fun spawnLaserBeam(sx: Float, sy: Float, sz: Float, ex: Float, ey: Float, ez: Float, warnDuration: Float, r: Float, g: Float, b: Float)
     fun dropGems(x: Float, y: Float, z: Float, count: Int)
     fun maybeDropPowerUp(x: Float, y: Float, z: Float, chance: Float)
     fun spawnPowerUp(x: Float, y: Float, z: Float)
@@ -36,20 +38,27 @@ internal interface TacticalCombatHost {
     fun showBanner(text: String, durationPulse: Float = 1.15f)
     fun triggerEnrageAudio()
     fun playEnemyDeathAudio(x: Float, y: Float, z: Float, heavy: Boolean)
+    fun playGolemSlamAudio(x: Float, y: Float, z: Float)
+    fun playLaserChargeAudio(x: Float, y: Float, z: Float)
+    fun playFlankStingAudio(x: Float, y: Float, z: Float)
+    fun playElementalDeathAudio(x: Float, y: Float, z: Float, affix: ElementalAffix)
+    fun applyFrostToPlayer()
     fun onBossDefeatedReward()
     fun onPlayerKilledBy(cause: DeathCause)
-    fun onTacticalEnemyKilled(kind: EnemyKind)
+    fun onTacticalEnemyKilled(kind: EnemyKind, x: Float, y: Float, z: Float, affix: ElementalAffix)
 }
 
 /**
- * Handles updates, attacks, directional armor, ward auras, and cyclical multi-phase Boss battles
- * for the 4 tactical enemy types + Arena Bosses.
+ * Handles updates, attacks, directional armor, ward auras, elemental affixes,
+ * Runic Golems, Laser Archons, smarter flanking/dodging AI, and 3-phase Boss battles.
  */
 internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
     val kamikazes = Array(GameConstants.MAX_KAMIKAZE) { KamikazeEntity() }
     val knights = Array(GameConstants.MAX_KNIGHTS) { KnightEntity() }
     val leapers = Array(GameConstants.MAX_LEAPERS) { LeaperEntity() }
     val necros = Array(GameConstants.MAX_NECROS) { NecroEntity() }
+    val golems = Array(GameConstants.MAX_GOLEMS) { GolemEntity() }
+    val archons = Array(GameConstants.MAX_ARCHONS) { ArchonEntity() }
     val bosses = Array(GameConstants.MAX_BOSSES) { ArenaBossEntity() }
 
     fun reset() {
@@ -57,7 +66,58 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         for (kn in knights) kn.active = false
         for (lp in leapers) lp.active = false
         for (nc in necros) nc.active = false
+        for (gl in golems) gl.active = false
+        for (ar in archons) ar.active = false
         for (b in bosses) b.active = false
+    }
+
+    private fun rollAffix(): ElementalAffix {
+        val wave = host.currentWave
+        if (wave < 2) return ElementalAffix.NONE
+        val chance = (0.18f + (wave - 2) * 0.08f).coerceAtMost(0.56f)
+        if (host.rng.nextFloat() > chance) return ElementalAffix.NONE
+        return when (host.rng.nextInt(3)) {
+            0 -> ElementalAffix.FIRE
+            1 -> ElementalAffix.FROST
+            else -> ElementalAffix.PHANTOM
+        }
+    }
+
+    private fun triggerAffixDeath(x: Float, y: Float, z: Float, affix: ElementalAffix) {
+        if (affix == ElementalAffix.NONE) return
+        host.playElementalDeathAudio(x, y, z, affix)
+        when (affix) {
+            ElementalAffix.FIRE -> {
+                host.spawnBurst(x, y, z, 20, 1.0f, 0.36f, 0.08f, 11.5f)
+                host.spawnShockwave(x, z, maxRadius = 5.4f, speed = 13.5f, r = 1.0f, g = 0.36f, b = 0.08f, damage = 26f, isPlayerOwned = false)
+            }
+            ElementalAffix.FROST -> {
+                host.spawnBurst(x, y, z, 18, 0.24f, 0.88f, 1.0f, 9.5f)
+                if (host.playerPos.distanceSqTo(Vec3(x, y, z)) <= 6.2f * 6.2f) {
+                    host.applyFrostToPlayer()
+                }
+            }
+            ElementalAffix.PHANTOM -> {
+                host.spawnBurst(x, y, z, 16, 0.28f, 1.0f, 0.64f, 10.5f)
+            }
+            ElementalAffix.NONE -> Unit
+        }
+    }
+
+    private fun tryPhantomBlink(e: EnemyBase, radiusLimit: Float = 18.5f) {
+        if (e.affix != ElementalAffix.PHANTOM || e.aiDodgeCooldown > 0f) return
+        e.aiDodgeCooldown = 3.2f
+        val side = if (host.rng.nextBoolean()) 1f else -1f
+        val dx = host.playerPos.x - e.pos.x
+        val dz = host.playerPos.z - e.pos.z
+        val dist = hypot(dx, dz).coerceAtLeast(0.1f)
+        val px = (-dz / dist) * side
+        val pz = (dx / dist) * side
+        host.spawnBurst(e.pos.x, e.pos.y, e.pos.z, 10, 0.28f, 1.0f, 0.64f, 7f)
+        e.pos.x = (e.pos.x + px * 4.2f).coerceIn(-radiusLimit, radiusLimit)
+        e.pos.z = (e.pos.z + pz * 4.2f).coerceIn(-radiusLimit, radiusLimit)
+        host.playElementalDeathAudio(e.pos.x, e.pos.y, e.pos.z, ElementalAffix.PHANTOM)
+        host.spawnBurst(e.pos.x, e.pos.y, e.pos.z, 8, 0.28f, 1.0f, 0.64f, 6f)
     }
 
     /**
@@ -90,6 +150,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         k.bobPhase = host.rng.nextFloat() * 6.28f
         k.priming = false
         k.fuseTimer = k.fuseDuration
+        k.affix = rollAffix()
+        k.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
+        k.aiDodgeCooldown = 0f
         host.spawnTelegraph(x, z, 1.0f, 0.32f, 0.08f)
     }
 
@@ -108,6 +171,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         kn.stepPhase = host.rng.nextFloat() * 6.28f
         kn.chargeCooldown = 2.8f
         kn.yaw = atan2(host.playerPos.x - x, host.playerPos.z - z)
+        kn.affix = rollAffix()
+        kn.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
+        kn.aiDodgeCooldown = 0f
         updateKnightCrystal(kn)
         host.spawnTelegraph(x, z, 0.32f, 0.85f, 1.0f)
     }
@@ -127,6 +193,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         lp.pouncing = false
         lp.pounceCooldown = 0.9f + host.rng.nextFloat() * 0.8f
         lp.yaw = atan2(host.playerPos.x - x, host.playerPos.z - z)
+        lp.affix = rollAffix()
+        lp.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
+        lp.aiDodgeCooldown = 0.6f
         host.spawnTelegraph(x, z, 0.72f, 0.22f, 1.0f)
     }
 
@@ -146,7 +215,54 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         nc.boltTimer = 2.2f + host.rng.nextFloat() * 0.8f
         nc.wardPulse = 0f
         nc.bobPhase = host.rng.nextFloat() * 6.28f
+        nc.affix = rollAffix()
+        nc.aiDodgeCooldown = 0f
         host.spawnTelegraph(x, z, 0.55f, 0.16f, 0.98f)
+    }
+
+    fun spawnGolem(x: Float, z: Float) {
+        val gl = golems.firstOrNull { !it.active } ?: return
+        gl.active = true
+        gl.pos.set(x, 1.65f, z)
+        gl.vel.set(0f, 0f, 0f)
+        gl.hp = 26f + host.currentWave * 3.4f
+        gl.maxHp = gl.hp
+        gl.radius = 1.45f
+        gl.telegraphTimer = 0.95f
+        gl.hitFlash = 0f
+        gl.age = 0f
+        gl.stepPhase = host.rng.nextFloat() * 6.28f
+        gl.slabAngle = 0f
+        gl.slamCooldown = 3.2f
+        gl.slamPriming = false
+        gl.slamTimer = 0f
+        gl.affix = rollAffix()
+        gl.aiDodgeCooldown = 0f
+        gl.coreWorld.set(x, 1.95f, z)
+        host.spawnTelegraph(x, z, 1.0f, 0.62f, 0.16f)
+    }
+
+    fun spawnArchon(x: Float, z: Float, angle: Float) {
+        val ar = archons.firstOrNull { !it.active } ?: return
+        ar.active = true
+        ar.pos.set(x, 3.1f, z)
+        ar.orbitAngle = angle
+        ar.orbitRadius = hypot(x, z).coerceIn(13.0f, 19.2f)
+        ar.hp = 10.5f + host.currentWave * 1.4f
+        ar.maxHp = ar.hp
+        ar.radius = 0.98f
+        ar.telegraphTimer = 0.78f
+        ar.hitFlash = 0f
+        ar.age = 0f
+        ar.bobPhase = host.rng.nextFloat() * 6.28f
+        ar.aimCooldown = 2.1f + host.rng.nextFloat() * 0.9f
+        ar.chargingBeam = false
+        ar.chargeTimer = 0f
+        ar.wingAngle = 0f
+        ar.affix = rollAffix()
+        ar.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
+        ar.aiDodgeCooldown = 0.8f
+        host.spawnTelegraph(x, z, 1.0f, 0.22f, 0.76f)
     }
 
     fun spawnBoss(x: Float, z: Float, angle: Float, archetype: BossArchetype) {
@@ -159,7 +275,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         b.orbitAngle = angle
         b.spinAngle = 0f
         b.eyePulse = 0f
-        b.hp = 72f + host.currentWave * 16f
+        b.hp = 88f + host.currentWave * 18f
         b.maxHp = b.hp
         b.radius = 2.1f
         b.telegraphTimer = 1.0f
@@ -167,8 +283,12 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         b.age = 0f
         b.attackTimer = 1.9f
         b.specialTimer = 4.6f
+        b.spiralTimer = 3.8f
+        b.beamTimer = 6.2f
+        b.shieldPulse = 0f
         b.slamPriming = false
         b.slamTimer = 0f
+        b.affix = ElementalAffix.NONE
         host.spawnTelegraph(x, z, archetype.r, archetype.g, archetype.b)
         host.showBanner("BOSS: ${archetype.displayName}!", 1.35f)
         host.triggerEnrageAudio()
@@ -179,6 +299,8 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         updateKnights(dt)
         updateLeapers(dt)
         updateNecros(dt)
+        updateGolems(dt)
+        updateArchons(dt)
         updateBosses(dt)
     }
 
@@ -349,11 +471,20 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                     lp.coilTimer = 0.48f
                     lp.targetX = p.x
                     lp.targetZ = p.z
+                    host.playFlankStingAudio(lp.pos.x, lp.pos.y, lp.pos.z)
                 }
             }
 
+            // Apply quick sidestep dodge & decrement cooldown
+            if (lp.aiDodgeCooldown > 0f) lp.aiDodgeCooldown = (lp.aiDodgeCooldown - dt).coerceAtLeast(0f)
+            lp.pos.x += lp.aiDodgeVelX * dt
+            lp.pos.z += lp.aiDodgeVelZ * dt
+            lp.aiDodgeVelX *= (1f - dt * 6f).coerceAtLeast(0f)
+            lp.aiDodgeVelZ *= (1f - dt * 6f).coerceAtLeast(0f)
+
             val hitR = lp.radius + GameConstants.PLAYER_HIT_RADIUS
             if (lp.isLethal && lp.pos.distanceSqTo(p) < hitR * hitR) {
+                if (lp.affix == ElementalAffix.FROST) host.applyFrostToPlayer()
                 host.onPlayerKilledBy(DeathCause.SHADOW_LEAPER)
                 return
             }
@@ -397,12 +528,127 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             nc.boltTimer -= dt
             if (nc.boltTimer <= 0f) {
                 nc.boltTimer = 3.2f
-                host.spawnEnemyBolt(nc.pos.x, nc.pos.y, nc.pos.z, p.x, p.y - 0.1f, p.z, 13.8f)
+                host.spawnEnemyBolt(nc.pos.x, nc.pos.y, nc.pos.z, p.x, p.y - 0.1f, p.z, 13.8f, isFrost = nc.affix == ElementalAffix.FROST)
             }
 
             val hitR = nc.radius + GameConstants.PLAYER_HIT_RADIUS
             if (nc.isLethal && nc.pos.distanceSqTo(p) < hitR * hitR) {
                 host.onPlayerKilledBy(DeathCause.NECRO_PRIEST)
+                return
+            }
+        }
+    }
+
+    private fun updateGolems(dt: Float) {
+        val p = host.playerPos
+        for (gl in golems) {
+            if (!gl.active) continue
+            gl.age += dt
+            gl.slabAngle += dt * (if (gl.slamPriming) 4.2f else 1.55f)
+            gl.hitFlash = (gl.hitFlash - dt * 5f).coerceAtLeast(0f)
+            if (gl.aiDodgeCooldown > 0f) gl.aiDodgeCooldown -= dt
+            if (gl.telegraphTimer > 0f) {
+                gl.telegraphTimer -= dt
+                continue
+            }
+
+            val dx = p.x - gl.pos.x
+            val dz = p.z - gl.pos.z
+            val dist = hypot(dx, dz).coerceAtLeast(0.01f)
+            gl.yaw = atan2(dx, dz)
+
+            if (gl.slamPriming) {
+                gl.slamTimer -= dt
+                gl.pos.y = 1.65f + sin((0.8f - gl.slamTimer).coerceAtLeast(0f) * 3.8f) * 0.5f
+                if (gl.slamTimer <= 0f) {
+                    gl.slamPriming = false
+                    gl.pos.y = 1.65f
+                    gl.slamCooldown = 3.9f
+                    host.playGolemSlamAudio(gl.pos.x, gl.pos.y, gl.pos.z)
+                    host.addCameraShake(0.48f)
+                    host.spawnBurst(gl.pos.x, 0.35f, gl.pos.z, 22, 1.0f, 0.62f, 0.16f, 11f)
+                    host.spawnShockwave(
+                        gl.pos.x, gl.pos.z,
+                        maxRadius = 11.5f, speed = 10.5f,
+                        r = 1.0f, g = 0.62f, b = 0.16f,
+                        damage = 36f, isPlayerOwned = false
+                    )
+                }
+            } else {
+                val speed = 2.65f + (host.currentWave * 0.08f).coerceAtMost(0.9f)
+                gl.stepPhase += dt * 4.5f
+                gl.pos.x += (dx / dist) * speed * dt
+                gl.pos.z += (dz / dist) * speed * dt
+                gl.pos.y = 1.65f + kotlin.math.abs(sin(gl.stepPhase)) * 0.18f
+                gl.slamCooldown -= dt
+                if (gl.slamCooldown <= 0f && dist <= 13.5f) {
+                    gl.slamPriming = true
+                    gl.slamTimer = 0.85f
+                    host.spawnTelegraph(gl.pos.x, gl.pos.z, 1.0f, 0.62f, 0.16f)
+                }
+            }
+            // Weak glowing core hovers at chest height
+            gl.coreWorld.set(gl.pos.x + sin(gl.yaw) * 0.65f, gl.pos.y + 0.25f, gl.pos.z + cos(gl.yaw) * 0.65f)
+
+            val hitR = gl.radius + GameConstants.PLAYER_HIT_RADIUS
+            if (gl.isLethal && dist < hitR && kotlin.math.abs(p.y - gl.pos.y) < 2.2f) {
+                host.onPlayerKilledBy(DeathCause.RUNIC_GOLEM)
+                return
+            }
+        }
+    }
+
+    private fun updateArchons(dt: Float) {
+        val p = host.playerPos
+        for (ar in archons) {
+            if (!ar.active) continue
+            ar.age += dt
+            ar.bobPhase += dt * 2.8f
+            ar.wingAngle += dt * (if (ar.chargingBeam) 6.5f else 2.2f)
+            ar.hitFlash = (ar.hitFlash - dt * 5f).coerceAtLeast(0f)
+            if (ar.aiDodgeCooldown > 0f) ar.aiDodgeCooldown -= dt
+            if (ar.telegraphTimer > 0f) {
+                ar.telegraphTimer -= dt
+                continue
+            }
+
+            // Smart kiting & sidestep strafe
+            ar.orbitAngle += (if (ar.chargingBeam) 0.08f else 0.34f) * ar.strafeDir * dt
+            ar.pos.x = cos(ar.orbitAngle) * ar.orbitRadius + ar.aiDodgeVelX * dt
+            ar.pos.z = sin(ar.orbitAngle) * ar.orbitRadius + ar.aiDodgeVelZ * dt
+            ar.aiDodgeVelX *= (1f - dt * 5f).coerceAtLeast(0f)
+            ar.aiDodgeVelZ *= (1f - dt * 5f).coerceAtLeast(0f)
+            ar.pos.y = 3.1f + sin(ar.bobPhase) * 0.45f
+            ar.yaw = atan2(p.x - ar.pos.x, p.z - ar.pos.z)
+
+            if (ar.chargingBeam) {
+                ar.chargeTimer -= dt
+                if (ar.chargeTimer <= 0f) {
+                    ar.chargingBeam = false
+                    ar.aimCooldown = 3.4f + host.rng.nextFloat() * 0.8f
+                }
+            } else {
+                ar.aimCooldown -= dt
+                if (ar.aimCooldown <= 0f) {
+                    ar.chargingBeam = true
+                    ar.chargeTimer = 1.25f
+                    ar.targetX = p.x
+                    ar.targetY = p.y - 0.15f
+                    ar.targetZ = p.z
+                    host.playLaserChargeAudio(ar.pos.x, ar.pos.y, ar.pos.z)
+                    host.playFlankStingAudio(ar.pos.x, ar.pos.y, ar.pos.z)
+                    host.spawnLaserBeam(
+                        ar.pos.x, ar.pos.y, ar.pos.z,
+                        ar.targetX, ar.targetY, ar.targetZ,
+                        warnDuration = 0.88f,
+                        r = 1.0f, g = 0.22f, b = 0.76f
+                    )
+                }
+            }
+
+            val hitR = ar.radius + GameConstants.PLAYER_HIT_RADIUS
+            if (ar.isLethal && ar.pos.distanceSqTo(p) < hitR * hitR) {
+                host.onPlayerKilledBy(DeathCause.LASER_ARCHON)
                 return
             }
         }
@@ -414,42 +660,57 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             if (!b.active) continue
             b.age += dt
             b.hitFlash = (b.hitFlash - dt * 5f).coerceAtLeast(0f)
+            b.shieldPulse += dt * 3.0f
 
-            // Phase II transition at <= 50% HP
-            if (b.phase == 1 && b.maxHp > 0f && (b.hp / b.maxHp) <= 0.5f) {
+            val hpRatio = if (b.maxHp > 0f) b.hp / b.maxHp else 0f
+            // 3-Phase Boss Progression: Phase II (<66% HP), Phase III Apoteoza (<33% HP)
+            if (b.phase == 1 && hpRatio <= 0.66f) {
                 b.phase = 2
                 host.showBanner("${b.archetype.displayName} — FAZA II: SZAŁ!", 1.35f)
                 host.addCameraShake(0.68f)
                 host.triggerEnrageAudio()
                 host.spawnBurst(b.pos.x, b.pos.y, b.pos.z, 34, b.archetype.r, b.archetype.g, b.archetype.b, 15f)
-                host.spawnFinisher(b.pos.x, b.pos.y, b.pos.z, b.archetype.r, b.archetype.g, b.archetype.b, heavy = true)
+                host.spawnShockwave(b.pos.x, b.pos.z, 19f, 12.5f, b.archetype.r, b.archetype.g, b.archetype.b, 38f, isPlayerOwned = false)
                 b.attackTimer = 0.8f
-                b.specialTimer = 2.4f
+                b.specialTimer = 2.0f
+            } else if (b.phase == 2 && hpRatio <= 0.33f) {
+                b.phase = 3
+                host.showBanner("${b.archetype.displayName} — FAZA III: APOTEOZA!", 1.45f)
+                host.addCameraShake(0.85f)
+                host.triggerEnrageAudio()
+                host.spawnBurst(b.pos.x, b.pos.y, b.pos.z, 42, 1.0f, 0.22f, 0.76f, 17f)
+                host.spawnShockwave(b.pos.x, b.pos.z, 22f, 14f, 1.0f, 0.22f, 0.76f, 44f, isPlayerOwned = false)
+                b.beamTimer = 1.6f
+                b.spiralTimer = 0.9f
             }
 
-            val p2Mult = if (b.phase >= 2) 1.42f else 1.0f
-            b.eyePulse += dt * 4.2f * p2Mult
-            b.spinAngle += 0.95f * p2Mult * dt
+            val phaseMult = when (b.phase) {
+                3 -> 1.68f
+                2 -> 1.36f
+                else -> 1.0f
+            }
+            b.eyePulse += dt * 4.2f * phaseMult
+            b.spinAngle += 0.95f * phaseMult * dt
             if (b.telegraphTimer > 0f) {
                 b.telegraphTimer -= dt
                 continue
             }
 
             // Orbit and vertical hover
-            b.orbitAngle += 0.24f * p2Mult * dt
+            b.orbitAngle += 0.24f * phaseMult * dt
             val orbitR = when (b.archetype) {
                 BossArchetype.ABYSS_COLOSSUS -> 10.5f + sin(b.age * 0.7f) * 2.5f
                 else -> 13.8f + sin(b.age * 0.55f) * 2.8f
             }
             b.pos.x = cos(b.orbitAngle) * orbitR
             b.pos.z = sin(b.orbitAngle) * orbitR
-            b.pos.y = 3.2f + sin(b.age * 1.6f * p2Mult) * 0.65f
+            b.pos.y = 3.2f + sin(b.age * 1.6f * phaseMult) * 0.65f
             b.yaw = atan2(p.x - b.pos.x, p.z - b.pos.z)
-            if (host.rng.nextFloat() < (if (b.phase >= 2) 0.45f else 0.20f)) {
+            if (host.rng.nextFloat() < (if (b.phase >= 2) 0.48f else 0.20f)) {
                 host.spawnBurst(
-                    b.pos.x + (host.rng.nextFloat() - 0.5f) * 2.2f,
-                    b.pos.y + (host.rng.nextFloat() - 0.5f) * 1.6f,
-                    b.pos.z + (host.rng.nextFloat() - 0.5f) * 2.2f,
+                    b.pos.x + (host.rng.nextFloat() - 0.5f) * 2.4f,
+                    b.pos.y + (host.rng.nextFloat() - 0.5f) * 1.8f,
+                    b.pos.z + (host.rng.nextFloat() - 0.5f) * 2.4f,
                     1, b.archetype.r, b.archetype.g, b.archetype.b, 2.5f
                 )
             }
@@ -457,7 +718,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             // Primary volley attack
             b.attackTimer -= dt
             if (b.attackTimer <= 0f) {
-                b.attackTimer = (2.35f / p2Mult)
+                b.attackTimer = (2.35f / phaseMult)
                 val halfFan = if (b.phase >= 2) 2 else 1
                 val step = if (b.archetype == BossArchetype.EMBER_OVERLORD) 0.24f else 0.20f
                 val baseAng = atan2(p.z - b.pos.z, p.x - b.pos.x)
@@ -468,19 +729,52 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                     host.spawnEnemyBolt(
                         b.pos.x, b.pos.y, b.pos.z,
                         tx, p.y - 0.1f, tz,
-                        if (b.phase >= 2) 16.5f else 14.5f
+                        if (b.phase >= 3) 18.0f else if (b.phase >= 2) 16.2f else 14.5f,
+                        isBossSpiral = b.phase >= 3
                     )
                 }
                 host.spawnBurst(b.pos.x, b.pos.y, b.pos.z, 12, b.archetype.r, b.archetype.g, b.archetype.b, 8f)
             }
 
-            // Signature special attack (Radial Slam / Ring Barrage / Minion Summon)
+            // Phase II+ expanding radial shockwave + spiral barrage
+            if (b.phase >= 2) {
+                b.spiralTimer -= dt
+                if (b.spiralTimer <= 0f) {
+                    b.spiralTimer = if (b.phase >= 3) 2.2f else 3.4f
+                    val bolts = if (b.phase >= 3) 14 else 10
+                    for (i in 0 until bolts) {
+                        val a = b.spinAngle * 1.4f + (i.toFloat() / bolts) * (2f * PI.toFloat())
+                        host.spawnEnemyBolt(
+                            b.pos.x, b.pos.y - 0.35f, b.pos.z,
+                            b.pos.x + cos(a) * 20f, p.y - 0.12f, b.pos.z + sin(a) * 20f,
+                            13.0f,
+                            isBossSpiral = true
+                        )
+                    }
+                }
+            }
+
+            // Phase III piercing laser beam attack
+            if (b.phase >= 3) {
+                b.beamTimer -= dt
+                if (b.beamTimer <= 0f) {
+                    b.beamTimer = 4.6f
+                    host.playLaserChargeAudio(b.pos.x, b.pos.y, b.pos.z)
+                    host.spawnLaserBeam(
+                        b.pos.x, b.pos.y + 0.4f, b.pos.z,
+                        p.x, p.y - 0.1f, p.z,
+                        warnDuration = 0.92f,
+                        r = b.archetype.r, g = b.archetype.g, b = b.archetype.b
+                    )
+                }
+            }
+
+            // Signature special attack (Radial Shockwave / Slam / Minion Summon)
             b.specialTimer -= dt
             if (b.specialTimer <= 0f && !b.slamPriming) {
-                b.specialTimer = if (b.phase >= 2) 4.4f else 6.2f
+                b.specialTimer = if (b.phase >= 3) 3.8f else if (b.phase >= 2) 4.6f else 6.2f
                 when (b.archetype) {
                     BossArchetype.EMBER_OVERLORD -> {
-                        // 8-way radial flame ring of bolts
                         val bolts = if (b.phase >= 2) 12 else 8
                         for (i in 0 until bolts) {
                             val a = b.spinAngle + (i.toFloat() / bolts) * (2f * PI.toFloat())
@@ -490,9 +784,11 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                                 13.5f
                             )
                         }
+                        if (b.phase >= 2) {
+                            host.spawnShockwave(b.pos.x, b.pos.z, 18f, 11.8f, 1.0f, 0.36f, 0.08f, 34f, false)
+                        }
                     }
                     BossArchetype.ABYSS_COLOSSUS -> {
-                        // Telegraphed high-impact shockwave slam centered near player
                         b.slamPriming = true
                         b.slamTimer = 1.05f
                         b.slamX = p.x.coerceIn(-18f, 18f)
@@ -500,7 +796,6 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                         host.spawnTelegraph(b.slamX, b.slamZ, 1.0f, 0.2f, 0.2f)
                     }
                     BossArchetype.SWARM_ARCHLICH -> {
-                        // Summon Hunter Skulls + 1 Kamikaze escort
                         val skCount = if (b.phase >= 2) 3 else 2
                         for (i in 0 until skCount) {
                             val a = b.yaw + (i - 1) * 0.9f
@@ -521,7 +816,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                 if (b.slamTimer <= 0f) {
                     b.slamPriming = false
                     host.addCameraShake(0.7f)
+                    host.playGolemSlamAudio(b.slamX, 0.4f, b.slamZ)
                     host.spawnBurst(b.slamX, 0.4f, b.slamZ, 30, 1.0f, 0.18f, 0.22f, 14f)
+                    host.spawnShockwave(b.slamX, b.slamZ, 14f, 12.5f, 1.0f, 0.2f, 0.22f, 40f, false)
                     val dx = p.x - b.slamX
                     val dz = p.z - b.slamZ
                     if (dx * dx + dz * dz <= b.slamRadius * b.slamRadius && p.y <= 3.6f) {
@@ -561,7 +858,8 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                 k.hitFlash = 1.0f
                 host.registerHitFeedback(k.pos.x, k.pos.y, k.pos.z, isWeak = k.priming)
                 if (k.hp <= 0f) {
-                    host.onTacticalEnemyKilled(EnemyKind.KAMIKAZE)
+                    host.onTacticalEnemyKilled(EnemyKind.KAMIKAZE, k.pos.x, k.pos.y, k.pos.z, k.affix)
+                    triggerAffixDeath(k.pos.x, k.pos.y, k.pos.z, k.affix)
                     host.registerKillFeedback(heavy = false, hitstopSec = 0.014f, d = d)
                     detonateKamikaze(k, killedByPlayer = true)
                     host.dropGems(k.pos.x, k.pos.y, k.pos.z, 2)
@@ -593,7 +891,6 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val r = kn.radius + extraR
             if (Vec3.segmentToPointDistSq(ax, ay, az, bx, by, bz, kn.pos.x, kn.pos.y, kn.pos.z) <= r * r) {
-                // Check hit direction relative to knight's front shield facing
                 val invVel = 1f / sqrt(d.vel.x * d.vel.x + d.vel.z * d.vel.z).coerceAtLeast(0.01f)
                 val hitFromX = -d.vel.x * invVel
                 val hitFromZ = -d.vel.z * invVel
@@ -603,8 +900,8 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
                 val dmgMult = when {
                     d.weaponKind != WeaponMode.DAGGERS -> 1.15f
-                    frontDot > 0.25f -> 0.28f // Frontal armored shield deflection!
-                    frontDot < -0.15f -> 2.1f // Rear strike
+                    frontDot > 0.25f -> 0.28f
+                    frontDot < -0.15f -> 2.1f
                     else -> 0.9f
                 }
                 kn.hp -= d.damage * dmgMult * wardMult
@@ -613,6 +910,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                     host.registerDeflectFeedback(bx, by, bz)
                 } else {
                     kn.hitFlash = 1.0f
+                    tryPhantomBlink(kn)
                     host.registerHitFeedback(kn.pos.x, kn.pos.y, kn.pos.z, isWeak = dmgMult > 1.5f)
                 }
                 if (kn.hp <= 0f) {
@@ -622,7 +920,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             }
         }
 
-        // 3. Cień-Skoczek
+        // 3. Cień-Skoczek (with smart sidestep dodge)
         for (lp in leapers) {
             if (!lp.active) continue
             val r = lp.radius + extraR
@@ -632,15 +930,16 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                 val closeCrit = d.weaponKind == WeaponMode.DAGGERS && (d.isHoming || host.playerPos.distanceSqTo(lp.pos) <= 5.2f * 5.2f)
                 lp.hp -= d.damage * airborneCrit * wardMult * (if (closeCrit && airborneCrit <= 1.05f) 1.2f else 1f)
                 lp.hitFlash = 1.0f
+                tryPhantomBlink(lp)
+                if (lp.aiDodgeCooldown <= 0f && !lp.pouncing) {
+                    lp.aiDodgeCooldown = 1.8f
+                    lp.strafeDir = -lp.strafeDir
+                    lp.aiDodgeVelX = (-d.vel.z) * 0.16f * lp.strafeDir
+                    lp.aiDodgeVelZ = (d.vel.x) * 0.16f * lp.strafeDir
+                }
                 host.registerHitFeedback(lp.pos.x, lp.pos.y, lp.pos.z, isWeak = airborneCrit > 1.2f || closeCrit)
                 if (lp.hp <= 0f) {
-                    lp.active = false
-                    host.onTacticalEnemyKilled(EnemyKind.SHADOW_LEAPER)
-                    host.registerKillFeedback(heavy = false, hitstopSec = 0.012f, d = d)
-                    host.playEnemyDeathAudio(lp.pos.x, lp.pos.y, lp.pos.z, heavy = false)
-                    host.spawnBurst(lp.pos.x, lp.pos.y, lp.pos.z, 16, 0.72f, 0.22f, 1.0f, 9f)
-                    host.spawnFinisher(lp.pos.x, lp.pos.y, lp.pos.z, 0.72f, 0.22f, 1.0f, heavy = false)
-                    host.dropGems(lp.pos.x, lp.pos.y, lp.pos.z, 2)
+                    killLeaper(lp, d)
                 }
                 if (consumeOrPierce(d)) return true
             }
@@ -653,22 +952,63 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             if (Vec3.segmentToPointDistSq(ax, ay, az, bx, by, bz, nc.pos.x, nc.pos.y, nc.pos.z) <= r * r) {
                 nc.hp -= d.damage
                 nc.hitFlash = 1.0f
+                tryPhantomBlink(nc)
                 host.registerHitFeedback(nc.pos.x, nc.pos.y, nc.pos.z, isWeak = false)
                 if (nc.hp <= 0f) {
-                    nc.active = false
-                    host.onTacticalEnemyKilled(EnemyKind.NECRO_PRIEST)
-                    host.registerKillFeedback(heavy = true, hitstopSec = 0.024f, d = d)
-                    host.playEnemyDeathAudio(nc.pos.x, nc.pos.y, nc.pos.z, heavy = true)
-                    host.spawnBurst(nc.pos.x, nc.pos.y, nc.pos.z, 22, 0.35f, 0.98f, 0.75f, 10.5f)
-                    host.spawnFinisher(nc.pos.x, nc.pos.y, nc.pos.z, 0.35f, 0.98f, 0.75f, heavy = true)
-                    host.dropGems(nc.pos.x, nc.pos.y, nc.pos.z, 3)
-                    host.maybeDropPowerUp(nc.pos.x, nc.pos.y, nc.pos.z, 0.24f)
+                    killNecro(nc, d)
                 }
                 if (consumeOrPierce(d)) return true
             }
         }
 
-        // 5. Cykliczny Boss Areny
+        // 5. Runiczny Golem (Armor body vs glowing core weakpoint!)
+        for (gl in golems) {
+            if (!gl.active) continue
+            val wardMult = necromancerWardMultiplier(gl.pos.x, gl.pos.z)
+            val cRad = gl.coreRadius + extraR
+            if (Vec3.segmentToPointDistSq(ax, ay, az, bx, by, bz, gl.coreWorld.x, gl.coreWorld.y, gl.coreWorld.z) <= cRad * cRad) {
+                gl.hp -= d.damage * 2.2f * wardMult
+                gl.hitFlash = 1.0f
+                host.registerHitFeedback(gl.coreWorld.x, gl.coreWorld.y, gl.coreWorld.z, isWeak = true)
+                if (gl.hp <= 0f) killGolem(gl, d)
+                if (consumeOrPierce(d)) return true
+                continue
+            }
+            val r = gl.radius + extraR
+            if (Vec3.segmentToPointDistSq(ax, ay, az, bx, by, bz, gl.pos.x, gl.pos.y, gl.pos.z) <= r * r) {
+                val armorMult = if (d.weaponKind == WeaponMode.DAGGERS && !d.isHoming) 0.55f else 1.0f
+                gl.hp -= d.damage * armorMult * wardMult
+                if (armorMult < 0.8f) host.registerDeflectFeedback(bx, by, bz)
+                else {
+                    gl.hitFlash = 1.0f
+                    host.registerHitFeedback(gl.pos.x, gl.pos.y, gl.pos.z, isWeak = false)
+                }
+                if (gl.hp <= 0f) killGolem(gl, d)
+                if (consumeOrPierce(d)) return true
+            }
+        }
+
+        // 6. Archont Laserowy
+        for (ar in archons) {
+            if (!ar.active) continue
+            val r = ar.radius + extraR
+            if (Vec3.segmentToPointDistSq(ax, ay, az, bx, by, bz, ar.pos.x, ar.pos.y, ar.pos.z) <= r * r) {
+                val wardMult = necromancerWardMultiplier(ar.pos.x, ar.pos.z)
+                val chargeCrit = if (ar.chargingBeam) 1.6f else 1.0f
+                ar.hp -= d.damage * chargeCrit * wardMult
+                ar.hitFlash = 1.0f
+                tryPhantomBlink(ar)
+                if (ar.aiDodgeCooldown <= 0f && !ar.chargingBeam) {
+                    ar.aiDodgeCooldown = 2.0f
+                    ar.strafeDir = -ar.strafeDir
+                }
+                host.registerHitFeedback(ar.pos.x, ar.pos.y, ar.pos.z, isWeak = ar.chargingBeam)
+                if (ar.hp <= 0f) killArchon(ar, d)
+                if (consumeOrPierce(d)) return true
+            }
+        }
+
+        // 7. Cykliczny Boss Areny
         for (b in bosses) {
             if (!b.active) continue
             val r = b.radius + extraR
@@ -688,9 +1028,88 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         return false
     }
 
+    /**
+     * Applies AoE explosive damage from Grenade Launcher, cluster bombs, or Necro-Blast.
+     */
+    fun applyExplosionDamage(cx: Float, cy: Float, cz: Float, radius: Float, damage: Float) {
+        val rSq = radius * radius
+        for (k in kamikazes) {
+            if (k.active && k.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                k.hp -= damage; k.hitFlash = 1f
+                if (k.hp <= 0f) {
+                    host.onTacticalEnemyKilled(EnemyKind.KAMIKAZE, k.pos.x, k.pos.y, k.pos.z, k.affix)
+                    triggerAffixDeath(k.pos.x, k.pos.y, k.pos.z, k.affix)
+                    host.registerKillFeedback(false, 0.012f, null)
+                    detonateKamikaze(k, killedByPlayer = true)
+                    host.dropGems(k.pos.x, k.pos.y, k.pos.z, 2)
+                }
+            }
+        }
+        for (kn in knights) {
+            if (kn.active && kn.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                kn.hp -= damage * 1.15f; kn.hitFlash = 1f
+                if (kn.hp <= 0f) killKnight(kn, null)
+            }
+        }
+        for (lp in leapers) {
+            if (lp.active && lp.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                lp.hp -= damage; lp.hitFlash = 1f
+                if (lp.hp <= 0f) killLeaper(lp, null)
+            }
+        }
+        for (nc in necros) {
+            if (nc.active && nc.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                nc.hp -= damage; nc.hitFlash = 1f
+                if (nc.hp <= 0f) killNecro(nc, null)
+            }
+        }
+        for (gl in golems) {
+            if (gl.active && gl.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                gl.hp -= damage * 1.2f; gl.hitFlash = 1f
+                if (gl.hp <= 0f) killGolem(gl, null)
+            }
+        }
+        for (ar in archons) {
+            if (ar.active && ar.pos.distanceSqTo(Vec3(cx, cy, cz)) <= rSq) {
+                ar.hp -= damage; ar.hitFlash = 1f
+                if (ar.hp <= 0f) killArchon(ar, null)
+            }
+        }
+        for (b in bosses) {
+            if (b.active && b.pos.distanceSqTo(Vec3(cx, cy, cz)) <= (radius + b.radius) * (radius + b.radius)) {
+                b.hp -= damage * 0.92f; b.hitFlash = 1f
+                if (b.hp <= 0f) defeatBoss(b, null)
+            }
+        }
+    }
+
+    private fun killLeaper(lp: LeaperEntity, d: DaggerEntity?) {
+        lp.active = false
+        host.onTacticalEnemyKilled(EnemyKind.SHADOW_LEAPER, lp.pos.x, lp.pos.y, lp.pos.z, lp.affix)
+        triggerAffixDeath(lp.pos.x, lp.pos.y, lp.pos.z, lp.affix)
+        host.registerKillFeedback(heavy = false, hitstopSec = 0.012f, d = d)
+        host.playEnemyDeathAudio(lp.pos.x, lp.pos.y, lp.pos.z, heavy = false)
+        host.spawnBurst(lp.pos.x, lp.pos.y, lp.pos.z, 16, 0.72f, 0.22f, 1.0f, 9f)
+        host.spawnFinisher(lp.pos.x, lp.pos.y, lp.pos.z, 0.72f, 0.22f, 1.0f, heavy = false)
+        host.dropGems(lp.pos.x, lp.pos.y, lp.pos.z, 2)
+    }
+
+    private fun killNecro(nc: NecroEntity, d: DaggerEntity?) {
+        nc.active = false
+        host.onTacticalEnemyKilled(EnemyKind.NECRO_PRIEST, nc.pos.x, nc.pos.y, nc.pos.z, nc.affix)
+        triggerAffixDeath(nc.pos.x, nc.pos.y, nc.pos.z, nc.affix)
+        host.registerKillFeedback(heavy = true, hitstopSec = 0.024f, d = d)
+        host.playEnemyDeathAudio(nc.pos.x, nc.pos.y, nc.pos.z, heavy = true)
+        host.spawnBurst(nc.pos.x, nc.pos.y, nc.pos.z, 22, 0.35f, 0.98f, 0.75f, 10.5f)
+        host.spawnFinisher(nc.pos.x, nc.pos.y, nc.pos.z, 0.35f, 0.98f, 0.75f, heavy = true)
+        host.dropGems(nc.pos.x, nc.pos.y, nc.pos.z, 3)
+        host.maybeDropPowerUp(nc.pos.x, nc.pos.y, nc.pos.z, 0.24f)
+    }
+
     private fun killKnight(kn: KnightEntity, d: DaggerEntity?) {
         kn.active = false
-        host.onTacticalEnemyKilled(EnemyKind.ABYSS_KNIGHT)
+        host.onTacticalEnemyKilled(EnemyKind.ABYSS_KNIGHT, kn.pos.x, kn.pos.y, kn.pos.z, kn.affix)
+        triggerAffixDeath(kn.pos.x, kn.pos.y, kn.pos.z, kn.affix)
         host.registerKillFeedback(heavy = true, hitstopSec = 0.028f, d = d)
         host.addCameraShake(0.45f)
         host.playEnemyDeathAudio(kn.pos.x, kn.pos.y, kn.pos.z, heavy = true)
@@ -700,16 +1119,40 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         host.maybeDropPowerUp(kn.pos.x, kn.pos.y, kn.pos.z, 0.22f)
     }
 
+    private fun killGolem(gl: GolemEntity, d: DaggerEntity?) {
+        gl.active = false
+        host.onTacticalEnemyKilled(EnemyKind.RUNIC_GOLEM, gl.pos.x, gl.pos.y, gl.pos.z, gl.affix)
+        triggerAffixDeath(gl.pos.x, gl.pos.y, gl.pos.z, gl.affix)
+        host.registerKillFeedback(heavy = true, hitstopSec = 0.036f, d = d)
+        host.addCameraShake(0.62f)
+        host.playGolemSlamAudio(gl.pos.x, gl.pos.y, gl.pos.z)
+        host.spawnBurst(gl.pos.x, gl.pos.y, gl.pos.z, 30, 1.0f, 0.62f, 0.16f, 13.5f)
+        host.spawnFinisher(gl.pos.x, gl.pos.y, gl.pos.z, 1.0f, 0.62f, 0.16f, heavy = true)
+        host.dropGems(gl.pos.x, gl.pos.y, gl.pos.z, 5)
+        host.maybeDropPowerUp(gl.pos.x, gl.pos.y, gl.pos.z, 0.30f)
+    }
+
+    private fun killArchon(ar: ArchonEntity, d: DaggerEntity?) {
+        ar.active = false
+        host.onTacticalEnemyKilled(EnemyKind.LASER_ARCHON, ar.pos.x, ar.pos.y, ar.pos.z, ar.affix)
+        triggerAffixDeath(ar.pos.x, ar.pos.y, ar.pos.z, ar.affix)
+        host.registerKillFeedback(heavy = true, hitstopSec = 0.022f, d = d)
+        host.playEnemyDeathAudio(ar.pos.x, ar.pos.y, ar.pos.z, heavy = true)
+        host.spawnBurst(ar.pos.x, ar.pos.y, ar.pos.z, 22, 1.0f, 0.22f, 0.76f, 11f)
+        host.spawnFinisher(ar.pos.x, ar.pos.y, ar.pos.z, 1.0f, 0.22f, 0.76f, heavy = true)
+        host.dropGems(ar.pos.x, ar.pos.y, ar.pos.z, 3)
+        host.maybeDropPowerUp(ar.pos.x, ar.pos.y, ar.pos.z, 0.22f)
+    }
+
     private fun defeatBoss(b: ArenaBossEntity, d: DaggerEntity?) {
         b.active = false
         b.slamPriming = false
-        host.onTacticalEnemyKilled(EnemyKind.ARENA_BOSS)
+        host.onTacticalEnemyKilled(EnemyKind.ARENA_BOSS, b.pos.x, b.pos.y, b.pos.z, b.affix)
         host.registerKillFeedback(heavy = true, hitstopSec = 0.065f, d = d)
         host.addCameraShake(0.85f)
         host.playEnemyDeathAudio(b.pos.x, b.pos.y, b.pos.z, heavy = true)
         host.spawnBurst(b.pos.x, b.pos.y, b.pos.z, 44, b.archetype.r, b.archetype.g, b.archetype.b, 16f)
         host.spawnFinisher(b.pos.x, b.pos.y, b.pos.z, b.archetype.r, b.archetype.g, b.archetype.b, heavy = true)
-        // Boss Defeat Reward: Gem Fountain + Homing Charges + Rank Score Bonus + Perk Draft!
         host.dropGems(b.pos.x, b.pos.y + 0.5f, b.pos.z, 14)
         host.grantHomingCharges(18)
         host.spawnPowerUp(b.pos.x, b.pos.y, b.pos.z)
@@ -719,7 +1162,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
     fun applyVoidNova(playerPos: Vec3, radiusSq: Float) {
         for (k in kamikazes) {
             if (k.active && k.pos.distanceSqTo(playerPos) < radiusSq) {
-                host.onTacticalEnemyKilled(EnemyKind.KAMIKAZE)
+                host.onTacticalEnemyKilled(EnemyKind.KAMIKAZE, k.pos.x, k.pos.y, k.pos.z, k.affix)
                 host.registerKillFeedback(false, 0f, null)
                 detonateKamikaze(k, killedByPlayer = true)
                 host.dropGems(k.pos.x, k.pos.y, k.pos.z, 2)
@@ -733,23 +1176,25 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         }
         for (lp in leapers) {
             if (lp.active && lp.pos.distanceSqTo(playerPos) < radiusSq) {
-                lp.active = false
-                host.onTacticalEnemyKilled(EnemyKind.SHADOW_LEAPER)
-                host.registerKillFeedback(false, 0f, null)
-                host.spawnFinisher(lp.pos.x, lp.pos.y, lp.pos.z, 0.72f, 0.22f, 1.0f, heavy = false)
-                host.dropGems(lp.pos.x, lp.pos.y, lp.pos.z, 2)
+                killLeaper(lp, null)
             }
         }
         for (nc in necros) {
             if (nc.active && nc.pos.distanceSqTo(playerPos) < radiusSq) {
                 nc.hp -= 14f; nc.hitFlash = 1f
-                if (nc.hp <= 0f) {
-                    nc.active = false
-                    host.onTacticalEnemyKilled(EnemyKind.NECRO_PRIEST)
-                    host.registerKillFeedback(true, 0f, null)
-                    host.spawnFinisher(nc.pos.x, nc.pos.y, nc.pos.z, 0.35f, 0.98f, 0.75f, heavy = true)
-                    host.dropGems(nc.pos.x, nc.pos.y, nc.pos.z, 3)
-                }
+                if (nc.hp <= 0f) killNecro(nc, null)
+            }
+        }
+        for (gl in golems) {
+            if (gl.active && gl.pos.distanceSqTo(playerPos) < radiusSq) {
+                gl.hp -= 16f; gl.hitFlash = 1f
+                if (gl.hp <= 0f) killGolem(gl, null)
+            }
+        }
+        for (ar in archons) {
+            if (ar.active && ar.pos.distanceSqTo(playerPos) < radiusSq) {
+                ar.hp -= 14f; ar.hitFlash = 1f
+                if (ar.hp <= 0f) killArchon(ar, null)
             }
         }
         for (b in bosses) {

@@ -81,6 +81,8 @@ fun TouchControlsOverlay(
     homingCharges: Int,
     activeWeaponIndex: Int,
     secondaryWeaponIndex: Int,
+    dodgeCooldownRatio: Float,
+    chronoActive: Boolean,
     input: InputController,
     modifier: Modifier = Modifier
 ) {
@@ -324,10 +326,29 @@ fun TouchControlsOverlay(
                     .testTag("touch_homing_button")
             )
 
-            // Weapon Cycle chip (cycles SZTYLETY / LANCA / KOSA)
+            // Chrono-Dodge dash button with animated cooldown arc
+            TouchDodgeButton(
+                label = stringResource(R.string.btn_dodge),
+                size = subSize,
+                cooldownRatio = dodgeCooldownRatio,
+                chronoActive = chronoActive,
+                onTap = { input.triggerDodge(fromTouch = true) },
+                modifier = Modifier
+                    .align(clusterAlign)
+                    .offset {
+                        IntOffset(
+                            x = (sign * (fireSize + subSize + gap * 2).roundToPx()),
+                            y = (-4.dp).roundToPx()
+                        )
+                    }
+                    .testTag("touch_dodge_button")
+            )
+
+            // Weapon Cycle chip (cycles SZTYLETY / LANCA / KOSA / GRANATNIK)
             val cycleLabel = when (activeWeaponIndex) {
                 1 -> "LNC"
                 2 -> "KOS"
+                3 -> "GRN"
                 else -> "SZT"
             }
             TouchTapChip(
@@ -348,7 +369,11 @@ fun TouchControlsOverlay(
             // Instant Quick-Swap button (clearly separated above/beside Cycle chip)
             val isOnPrimary = activeWeaponIndex == 0
             val swapTargetShort = if (isOnPrimary) {
-                if (secondaryWeaponIndex == 2) "KOS" else "LNC"
+                when (secondaryWeaponIndex) {
+                    2 -> "KOS"
+                    3 -> "GRN"
+                    else -> "LNC"
+                }
             } else {
                 "SZT"
             }
@@ -569,5 +594,88 @@ private fun TouchQuickSwapChip(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun TouchDodgeButton(
+    label: String,
+    size: Dp,
+    cooldownRatio: Float,
+    chronoActive: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "touch_dodge_scale"
+    )
+    val ready = cooldownRatio <= 0.02f
+    val accent = when {
+        chronoActive -> Color(0xFF33E2FF)
+        ready -> Color(0xFF28D6E8)
+        else -> BoneIvory.copy(alpha = 0.35f)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                if (pressed || chronoActive) accent.copy(alpha = 0.34f)
+                else ObsidianSurface.copy(alpha = 0.62f)
+            )
+            .border(
+                width = if (ready || chronoActive) 1.5.dp else 1.dp,
+                color = accent.copy(alpha = if (ready || chronoActive) 0.92f else 0.45f),
+                shape = CircleShape
+            )
+            .pointerInput(Unit) {
+                var activeId: PointerId? = null
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        for (change in event.changes) {
+                            if (activeId == null && change.changedToDown()) {
+                                activeId = change.id
+                                pressed = true
+                                onTap()
+                                change.consume()
+                            } else if (change.id == activeId &&
+                                (change.changedToUpIgnoreConsumed() || !change.pressed)
+                            ) {
+                                activeId = null
+                                pressed = false
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            }
+    ) {
+        if (cooldownRatio > 0.02f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val sweep = (1f - cooldownRatio.coerceIn(0f, 1f)) * 360f
+                drawArc(
+                    color = Color(0xFF28D6E8).copy(alpha = 0.72f),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    style = Stroke(width = 3.dp.toPx())
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            color = if (ready || chronoActive) BoneIvory else BoneIvory.copy(alpha = 0.55f),
+            maxLines = 1
+        )
     }
 }

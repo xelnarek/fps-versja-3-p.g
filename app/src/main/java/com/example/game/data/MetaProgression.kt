@@ -51,6 +51,27 @@ enum class MetaUpgrade(
         bonusPerLevelLabel = "+4 klejnoty startowe / poz.",
         maxLevel = 4,
         costs = listOf(30, 65, 110, 175)
+    ),
+    NECRO_BLAST(
+        title = "NEKRO-WYBUCH",
+        desc = "Pokonani wrogowie eksplodują falą energii raniącą pobliskie cele.",
+        bonusPerLevelLabel = "+25% obrażeń i zasięgu fali / poz.",
+        maxLevel = 4,
+        costs = listOf(45, 95, 165, 250)
+    ),
+    BLOOD_TIDE(
+        title = "KRWAWY PRZYPŁYW",
+        desc = "Seria zabójstw lub Chrono-Dodge uruchamia przypływ szybkości i ognia.",
+        bonusPerLevelLabel = "+12% tempa i +0.8s czasu / poz.",
+        maxLevel = 4,
+        costs = listOf(40, 85, 145, 225)
+    ),
+    EXECUTION_CATALYST(
+        title = "KATALIZATOR ZGŁADZENIA",
+        desc = "Wzmacnia trafienia w słabe punkty i kontry po uniku; bonusowe klejnoty z elit.",
+        bonusPerLevelLabel = "+20% kryt. i +15% łupu / poz.",
+        maxLevel = 4,
+        costs = listOf(50, 105, 180, 270)
     );
 
     fun costForNextLevel(currentLevel: Int): Int? {
@@ -67,6 +88,9 @@ enum class MetaUpgrade(
             BLOOD_SIPHON -> "+${lvl * 15}%"
             SOUL_WARD -> "+$lvl tar."
             ARCANE_START -> "+${lvl * 4} klej."
+            NECRO_BLAST -> "+${lvl * 25}% wybuch"
+            BLOOD_TIDE -> "+${lvl * 12}% tempo"
+            EXECUTION_CATALYST -> "+${lvl * 20}% kryt."
         }
     }
 }

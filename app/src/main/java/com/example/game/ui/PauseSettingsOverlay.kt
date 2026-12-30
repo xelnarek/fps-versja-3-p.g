@@ -92,6 +92,8 @@ fun PauseSettingsOverlay(
     onHapticsChange: (Boolean) -> Unit,
     onAutoFireChange: (Boolean) -> Unit,
     onCrtFilterChange: (Boolean) -> Unit,
+    onNativeResolutionChange: (Boolean) -> Unit,
+    onReverbAmountChange: (Float) -> Unit,
     onSkinSelect: (WeaponSkin) -> Unit,
     onOpenSkinGallery: () -> Unit,
     onOpenGemShop: () -> Unit,
@@ -328,6 +330,15 @@ fun PauseSettingsOverlay(
                         )
 
                         SliderRow(
+                            label = stringResource(R.string.settings_reverb),
+                            valueText = if (settings.isMuted) muteText else "${(settings.reverbAmount * 100).roundToInt()}%",
+                            value = if (settings.isMuted) 0f else settings.reverbAmount,
+                            range = 0f..1f,
+                            onValueChange = onReverbAmountChange,
+                            testTag = "reverb_slider"
+                        )
+
+                        SliderRow(
                             label = stringResource(R.string.settings_fov),
                             valueText = "${settings.fovDegrees.roundToInt()}°",
                             value = settings.fovDegrees,
@@ -379,6 +390,15 @@ fun PauseSettingsOverlay(
                                     .testTag("crt_filter_toggle")
                             )
                         }
+
+                        ChoiceChipBox(
+                            label = "${stringResource(R.string.settings_resolution)}: ${stringResource(if (settings.nativeResolution) R.string.settings_res_native else R.string.settings_res_retro)}",
+                            selected = settings.nativeResolution,
+                            onClick = { onNativeResolutionChange(!settings.nativeResolution) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("resolution_mode_toggle")
+                        )
                     }
                 }
 
@@ -563,7 +583,7 @@ fun PauseSettingsOverlay(
 
                 // Compact Controls Reference Strip
                 Text(
-                    text = stringResource(R.string.controls_hint),
+                    text = stringResource(R.string.controls_hint_v2),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
                     color = AshBone.copy(alpha = 0.85f)
                 )

@@ -121,6 +121,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         simulation.invertY = s.invertY
         simulation.autoFireTouch = s.autoFireTouch
         simulation.crtFilterEnabled = s.crtFilterEnabled
+        simulation.nativeResolution = s.nativeResolution
         simulation.unlockedSkinNames = s.unlockedSkins + "EMBER"
         val resolvedSkin = WeaponSkin.entries.firstOrNull { it.name == s.selectedSkinName } ?: WeaponSkin.EMBER
         simulation.activeSkin = if (resolvedSkin.name in simulation.unlockedSkinNames) resolvedSkin else WeaponSkin.EMBER
@@ -129,6 +130,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         haptics.enabled = s.hapticsEnabled
         audio.sfxVolume = s.sfxVolume
         audio.ambientVolume = s.ambientVolume
+        audio.reverbAmount = s.reverbAmount
         audio.isMuted = s.isMuted
     }
 
@@ -177,6 +179,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _settings.value = _settings.value.copy(crtFilterEnabled = enabled)
         simulation.crtFilterEnabled = enabled
         viewModelScope.launch { repository.updateSettings { it.copy(crtFilterEnabled = enabled) } }
+    }
+
+    fun setNativeResolution(enabled: Boolean) {
+        _settings.value = _settings.value.copy(nativeResolution = enabled)
+        simulation.nativeResolution = enabled
+        viewModelScope.launch { repository.updateSettings { it.copy(nativeResolution = enabled) } }
+    }
+
+    fun setReverbAmount(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        _settings.value = _settings.value.copy(reverbAmount = clamped)
+        audio.reverbAmount = clamped
+        viewModelScope.launch { repository.updateSettings { it.copy(reverbAmount = clamped) } }
     }
 
     fun toggleMute() {

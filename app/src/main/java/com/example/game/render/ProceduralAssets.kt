@@ -174,6 +174,11 @@ class ProceduralAssets {
     val necroMesh: GlMesh
     val bossBodyMesh: GlMesh
     val bossCrownMesh: GlMesh
+    val golemBodyMesh: GlMesh
+    val golemSlabMesh: GlMesh
+    val archonMesh: GlMesh
+    val grenadeLauncherMesh: GlMesh
+    val grenadeMesh: GlMesh
 
     val stoneTextureId: Int
     val boneTextureId: Int
@@ -214,6 +219,11 @@ class ProceduralAssets {
         necroMesh = buildNecroMesh()
         bossBodyMesh = buildBossBodyMesh()
         bossCrownMesh = buildBossCrownMesh()
+        golemBodyMesh = buildGolemBodyMesh()
+        golemSlabMesh = buildGolemSlabMesh()
+        archonMesh = buildArchonMesh()
+        grenadeLauncherMesh = buildGrenadeLauncherMesh()
+        grenadeMesh = buildGrenadeMesh()
 
         stoneTextureId = createStoneTexture()
         boneTextureId = createBoneTexture()
@@ -255,6 +265,11 @@ class ProceduralAssets {
         necroMesh.release()
         bossBodyMesh.release()
         bossCrownMesh.release()
+        golemBodyMesh.release()
+        golemSlabMesh.release()
+        archonMesh.release()
+        grenadeLauncherMesh.release()
+        grenadeMesh.release()
         try {
             GLES30.glDeleteTextures(3, intArrayOf(stoneTextureId, boneTextureId, whiteTextureId), 0)
         } catch (_: Throwable) {}

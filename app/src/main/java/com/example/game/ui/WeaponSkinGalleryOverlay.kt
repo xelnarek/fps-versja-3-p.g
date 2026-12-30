@@ -170,6 +170,7 @@ fun WeaponSkinGalleryOverlay(
             val previewSlot = when (previewWeapon) {
                 WeaponMode.VOID_LANCE -> WeaponStyleSlot.VOID_LANCE
                 WeaponMode.REAPER_SCYTHE -> WeaponStyleSlot.REAPER_SCYTHE
+                WeaponMode.GRENADE_LAUNCHER -> WeaponStyleSlot.GRENADE_LAUNCHER
                 WeaponMode.DAGGERS -> WeaponStyleSlot.DAGGER_T2
             }
             val pStyle = settings.weaponStyles[previewSlot] ?: defaultStyleForSlot(previewSlot)

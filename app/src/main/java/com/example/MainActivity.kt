@@ -74,8 +74,11 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_S -> { viewModel.input.setKeyMove(s = down); return true }
             KeyEvent.KEYCODE_A -> { viewModel.input.setKeyMove(a = down); return true }
             KeyEvent.KEYCODE_D -> { viewModel.input.setKeyMove(d = down); return true }
-            KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> {
+            KeyEvent.KEYCODE_E -> {
                 viewModel.input.setKeyHoming(down); return true
+            }
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_BUTTON_THUMBL -> {
+                if (down && !repeat) viewModel.input.triggerDodge(fromTouch = false); return true
             }
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
                 if (down && !repeat) viewModel.input.triggerJump(fromTouch = false); return true
@@ -86,6 +89,9 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_TAB -> {
                 if (down && !repeat) viewModel.input.triggerCycleWeapon(); return true
             }
+            KeyEvent.KEYCODE_F -> {
+                if (down && !repeat) viewModel.input.triggerQuickSwapWeapon(); return true
+            }
             KeyEvent.KEYCODE_1 -> {
                 if (down && !repeat) viewModel.input.triggerSelectWeapon(0); return true
             }
@@ -94,6 +100,9 @@ class MainActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_3 -> {
                 if (down && !repeat) viewModel.input.triggerSelectWeapon(2); return true
+            }
+            KeyEvent.KEYCODE_4 -> {
+                if (down && !repeat) viewModel.input.triggerSelectWeapon(3); return true
             }
             KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_BUTTON_START -> {
                 if (down && !repeat) viewModel.input.triggerPause(); return true
