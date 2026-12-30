@@ -70,7 +70,7 @@ class GlMesh(vertices: FloatArray) {
 }
 
 internal class MeshBuilder {
-    private val data = ArrayList<Float>(1024)
+    private val data = ArrayList<Float>(2048)
 
     fun tri(
         x1: Float, y1: Float, z1: Float, u1: Float, v1: Float,
@@ -108,18 +108,135 @@ internal class MeshBuilder {
         val x0 = cx - hx; val x1 = cx + hx
         val y0 = cy - hy; val y1 = cy + hy
         val z0 = cz - hz; val z1 = cz + hz
-        // Front (+Z)
         quad(x0, y0, z1, 0f, 0f, x1, y0, z1, 1f, 0f, x1, y1, z1, 1f, 1f, x0, y1, z1, 0f, 1f)
-        // Back (-Z)
         quad(x1, y0, z0, 0f, 0f, x0, y0, z0, 1f, 0f, x0, y1, z0, 1f, 1f, x1, y1, z0, 0f, 1f)
-        // Left (-X)
         quad(x0, y0, z0, 0f, 0f, x0, y0, z1, 1f, 0f, x0, y1, z1, 1f, 1f, x0, y1, z0, 0f, 1f)
-        // Right (+X)
         quad(x1, y0, z1, 0f, 0f, x1, y0, z0, 1f, 0f, x1, y1, z0, 1f, 1f, x1, y1, z1, 0f, 1f)
-        // Top (+Y)
         quad(x0, y1, z1, 0f, 0f, x1, y1, z1, 1f, 0f, x1, y1, z0, 1f, 1f, x0, y1, z0, 0f, 1f)
-        // Bottom (-Y)
         quad(x0, y0, z0, 0f, 0f, x1, y0, z0, 1f, 0f, x1, y0, z1, 1f, 1f, x0, y0, z1, 0f, 1f)
+    }
+
+    /**
+     * Sculpted tapered rectangular prism with beveled slanted normals.
+     */
+    fun taperedBox(
+        cx: Float, cy: Float, cz: Float,
+        botW: Float, botD: Float,
+        topW: Float, topD: Float,
+        height: Float,
+        topShiftX: Float = 0f,
+        topShiftZ: Float = 0f
+    ) {
+        val bhx = botW * 0.5f; val bhz = botD * 0.5f
+        val thx = topW * 0.5f; val thz = topD * 0.5f
+        val y0 = cy - height * 0.5f; val y1 = cy + height * 0.5f
+        val bx0 = cx - bhx; val bx1 = cx + bhx; val bz0 = cz - bhz; val bz1 = cz + bhz
+        val tx0 = cx + topShiftX - thx; val tx1 = cx + topShiftX + thx
+        val tz0 = cz + topShiftZ - thz; val tz1 = cz + topShiftZ + thz
+        // Front (+Z)
+        quad(bx0, y0, bz1, 0f, 0f, bx1, y0, bz1, 1f, 0f, tx1, y1, tz1, 1f, 1f, tx0, y1, tz1, 0f, 1f)
+        // Back (-Z)
+        quad(bx1, y0, bz0, 0f, 0f, bx0, y0, bz0, 1f, 0f, tx0, y1, tz0, 1f, 1f, tx1, y1, tz0, 0f, 1f)
+        // Left (-X)
+        quad(bx0, y0, bz0, 0f, 0f, bx0, y0, bz1, 1f, 0f, tx0, y1, tz1, 1f, 1f, tx0, y1, tz0, 0f, 1f)
+        // Right (+X)
+        quad(bx1, y0, bz1, 0f, 0f, bx1, y0, bz0, 1f, 0f, tx1, y1, tz0, 1f, 1f, tx1, y1, tz1, 0f, 1f)
+        // Top
+        if (topW > 0.002f && topD > 0.002f) {
+            quad(tx0, y1, tz1, 0f, 0f, tx1, y1, tz1, 1f, 0f, tx1, y1, tz0, 1f, 1f, tx0, y1, tz0, 0f, 1f)
+        }
+        // Bottom
+        if (botW > 0.002f && botD > 0.002f) {
+            quad(bx0, y0, bz0, 0f, 0f, bx1, y0, bz0, 1f, 0f, bx1, y0, bz1, 1f, 1f, bx0, y0, bz1, 0f, 1f)
+        }
+    }
+
+    /**
+     * Faceted vertical cylinder/frustum/cone with optional Eldritch twist.
+     */
+    fun frustum(
+        cx: Float, cy: Float, cz: Float,
+        botR: Float, topR: Float,
+        height: Float, sides: Int,
+        twistRad: Float = 0f,
+        topShiftX: Float = 0f,
+        topShiftZ: Float = 0f,
+        capTop: Boolean = true,
+        capBot: Boolean = true
+    ) {
+        val y0 = cy - height * 0.5f
+        val y1 = cy + height * 0.5f
+        val step = (2f * PI.toFloat()) / sides
+        for (i in 0 until sides) {
+            val a0 = i * step
+            val a1 = (i + 1) * step
+            val bx0 = cx + cos(a0) * botR; val bz0 = cz + sin(a0) * botR
+            val bx1 = cx + cos(a1) * botR; val bz1 = cz + sin(a1) * botR
+            val ta0 = a0 + twistRad; val ta1 = a1 + twistRad
+            val tx0 = cx + topShiftX + cos(ta0) * topR; val tz0 = cz + topShiftZ + sin(ta0) * topR
+            val tx1 = cx + topShiftX + cos(ta1) * topR; val tz1 = cz + topShiftZ + sin(ta1) * topR
+            val u0 = i.toFloat() / sides; val u1 = (i + 1).toFloat() / sides
+            quad(bx0, y0, bz0, u0, 0f, bx1, y0, bz1, u1, 0f, tx1, y1, tz1, u1, 1f, tx0, y1, tz0, u0, 1f)
+            if (capTop && topR > 0.004f) {
+                tri(cx + topShiftX, y1, cz + topShiftZ, 0.5f, 0.5f, tx1, y1, tz1, 1f, 0f, tx0, y1, tz0, 0f, 1f)
+            }
+            if (capBot && botR > 0.004f) {
+                tri(cx, y0, cz, 0.5f, 0.5f, bx0, y0, bz0, 0f, 1f, bx1, y0, bz1, 1f, 0f)
+            }
+        }
+    }
+
+    /**
+     * Rotated box around local center (Euler Z -> X -> Y in degrees).
+     */
+    fun rotatedBox(
+        cx: Float, cy: Float, cz: Float,
+        sx: Float, sy: Float, sz: Float,
+        rxDeg: Float = 0f, ryDeg: Float = 0f, rzDeg: Float = 0f
+    ) {
+        val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+        val rx = Math.toRadians(rxDeg.toDouble()); val ry = Math.toRadians(ryDeg.toDouble()); val rz = Math.toRadians(rzDeg.toDouble())
+        val cxr = cos(rx).toFloat(); val sxr = sin(rx).toFloat()
+        val cyr = cos(ry).toFloat(); val syr = sin(ry).toFloat()
+        val czr = cos(rz).toFloat(); val szr = sin(rz).toFloat()
+
+        fun xf(lx: Float, ly: Float, lz: Float): FloatArray {
+            // Z rotation
+            val x1 = lx * czr - ly * szr
+            val y1 = lx * szr + ly * czr
+            val z1 = lz
+            // X rotation
+            val y2 = y1 * cxr - z1 * sxr
+            val z2 = y1 * sxr + z1 * cxr
+            // Y rotation
+            val x3 = x1 * cyr + z2 * syr
+            val z3 = -x1 * syr + z2 * cyr
+            return floatArrayOf(cx + x3, cy + y2, cz + z3)
+        }
+
+        val c000 = xf(-hx, -hy, -hz)
+        val c100 = xf(hx, -hy, -hz)
+        val c110 = xf(hx, hy, -hz)
+        val c010 = xf(-hx, hy, -hz)
+        val c001 = xf(-hx, -hy, hz)
+        val c101 = xf(hx, -hy, hz)
+        val c111 = xf(hx, hy, hz)
+        val c011 = xf(-hx, hy, hz)
+
+        fun face(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray) {
+            quad(
+                a[0], a[1], a[2], 0f, 0f,
+                b[0], b[1], b[2], 1f, 0f,
+                c[0], c[1], c[2], 1f, 1f,
+                d[0], d[1], d[2], 0f, 1f
+            )
+        }
+        face(c001, c101, c111, c011) // +Z
+        face(c100, c000, c010, c110) // -Z
+        face(c000, c001, c011, c010) // -X
+        face(c101, c100, c110, c111) // +X
+        face(c011, c111, c110, c010) // +Y
+        face(c000, c100, c101, c001) // -Y
     }
 
     private fun vert(
@@ -136,7 +253,7 @@ internal class MeshBuilder {
 }
 
 /**
- * Generates all retro low-poly 3D meshes and pixel-art textures procedurally in code.
+ * Generates sculpted Lovecraftian low-poly 3D meshes and high-detail procedural textures in code.
  * Zero external assets required.
  */
 class ProceduralAssets {
@@ -186,13 +303,22 @@ class ProceduralAssets {
     val barrelMesh: GlMesh
     val templeArchMesh: GlMesh
 
+    // New Lovecraftian cosmic-horror & high-detail first-person meshes
+    val sigilQuadMesh: GlMesh
+    val outerTendrilMesh: GlMesh
+    val eclipseMesh: GlMesh
+    val fpVoidLanceMesh: GlMesh
+    val fpReaperScytheMesh: GlMesh
+
     val stoneTextureId: Int
     val boneTextureId: Int
     val whiteTextureId: Int
+    val shadowTextureId: Int
+    val sigilTextureId: Int
 
     init {
-        arenaTopMesh = buildArenaTop(24f, 48)
-        arenaRimMesh = buildArenaRim(24f, 48)
+        arenaTopMesh = buildArenaTop(24f, 64)
+        arenaRimMesh = buildArenaRim(24f, 64)
         arenaEdgeRuneMesh = buildEdgeRunes(23.5f, 24)
         pillarBodyMesh = buildCoverPillarBody(1.25f, 1.65f, 8)
         pillarRuneMesh = buildCoverPillarRune(1.28f, 1.65f, 8)
@@ -202,15 +328,15 @@ class ProceduralAssets {
         skull2Mesh = buildSkull(horned = true)
         skullEyesMesh = buildSkullEyes()
         squidBodyMesh = buildSquidBody()
-        squidCrystalMesh = buildOctahedron(0.58f, 0.92f)
+        squidCrystalMesh = buildOctahedron(0.58f, 0.96f)
         centipedeSegMesh = buildCentipedeSegment()
         centipedeHeadMesh = buildCentipedeHead()
         centipedeEyesMesh = buildCentipedeEyes()
         spiderBodyMesh = buildSpider()
-        eggMesh = buildOctahedron(0.55f, 0.68f)
+        eggMesh = buildOctahedron(0.55f, 0.72f)
         telegraphMesh = buildTelegraphCylinder()
         handMesh = buildRightHand()
-        haloRingMesh = buildHaloRing(0.28f, 0.032f, 18)
+        haloRingMesh = buildHaloRing(0.28f, 0.032f, 24)
         muzzleFlashMesh = buildMuzzleFlash()
         sparkMesh = buildUnitCube()
         cultistMesh = buildCultist()
@@ -237,9 +363,17 @@ class ProceduralAssets {
         barrelMesh = buildBarrelMesh()
         templeArchMesh = buildTempleArchMesh()
 
+        sigilQuadMesh = buildFlatQuad(1.0f)
+        outerTendrilMesh = buildOuterCosmicTendril()
+        eclipseMesh = buildEclipseDisc(9.2f, 32)
+        fpVoidLanceMesh = buildFpVoidLance()
+        fpReaperScytheMesh = buildFpReaperScythe()
+
         stoneTextureId = createStoneTexture()
         boneTextureId = createBoneTexture()
         whiteTextureId = createWhiteTexture()
+        shadowTextureId = createShadowTexture()
+        sigilTextureId = createSigilTexture()
     }
 
     fun release() {
@@ -288,21 +422,52 @@ class ProceduralAssets {
         elevatedPlatformMesh.release()
         barrelMesh.release()
         templeArchMesh.release()
+        sigilQuadMesh.release()
+        outerTendrilMesh.release()
+        eclipseMesh.release()
+        fpVoidLanceMesh.release()
+        fpReaperScytheMesh.release()
         try {
-            GLES30.glDeleteTextures(3, intArrayOf(stoneTextureId, boneTextureId, whiteTextureId), 0)
+            GLES30.glDeleteTextures(
+                5,
+                intArrayOf(stoneTextureId, boneTextureId, whiteTextureId, shadowTextureId, sigilTextureId),
+                0
+            )
         } catch (_: Throwable) {}
+    }
+
+    private fun buildFlatQuad(halfSize: Float): GlMesh {
+        val mb = MeshBuilder()
+        mb.quad(
+            -halfSize, 0f, halfSize, 0f, 1f,
+            halfSize, 0f, halfSize, 1f, 1f,
+            halfSize, 0f, -halfSize, 1f, 0f,
+            -halfSize, 0f, -halfSize, 0f, 0f
+        )
+        return mb.build()
     }
 
     private fun buildArenaTop(radius: Float, segs: Int): GlMesh {
         val mb = MeshBuilder()
-        val uvScale = 0.28f
+        val uvScale = 0.20f
+        val innerR = 7.4f
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (2f * PI.toFloat())
             val a1 = ((i + 1).toFloat() / segs) * (2f * PI.toFloat())
             val x0 = cos(a0) * radius; val z0 = sin(a0) * radius
             val x1 = cos(a1) * radius; val z1 = sin(a1) * radius
+            val ix0 = cos(a0) * innerR; val iz0 = sin(a0) * innerR
+            val ix1 = cos(a1) * innerR; val iz1 = sin(a1) * innerR
+            // Inner altar disc
             mb.tri(
                 0f, 0f, 0f, 0f, 0f,
+                ix1, 0f, iz1, ix1 * uvScale, iz1 * uvScale,
+                ix0, 0f, iz0, ix0 * uvScale, iz0 * uvScale
+            )
+            // Outer basalt ring slab
+            mb.quad(
+                ix0, 0f, iz0, ix0 * uvScale, iz0 * uvScale,
+                ix1, 0f, iz1, ix1 * uvScale, iz1 * uvScale,
                 x1, 0f, z1, x1 * uvScale, z1 * uvScale,
                 x0, 0f, z0, x0 * uvScale, z0 * uvScale
             )
@@ -312,21 +477,30 @@ class ProceduralAssets {
 
     private fun buildArenaRim(radius: Float, segs: Int): GlMesh {
         val mb = MeshBuilder()
-        val drop = -4.2f
-        val innerR = radius * 0.90f
+        val drop = -6.5f
+        val innerR = radius * 0.86f
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (2f * PI.toFloat())
             val a1 = ((i + 1).toFloat() / segs) * (2f * PI.toFloat())
             val x0 = cos(a0) * radius; val z0 = sin(a0) * radius
             val x1 = cos(a1) * radius; val z1 = sin(a1) * radius
+            val bx0 = cos(a0) * (radius + 0.35f); val bz0 = sin(a0) * (radius + 0.35f)
+            val bx1 = cos(a1) * (radius + 0.35f); val bz1 = sin(a1) * (radius + 0.35f)
             val ix0 = cos(a0) * innerR; val iz0 = sin(a0) * innerR
             val ix1 = cos(a1) * innerR; val iz1 = sin(a1) * innerR
-            // Outer cliff slab tapering slightly inward into abyss
+            // Chiseled upper rim bevel
             mb.quad(
-                x0, 0f, z0, i * 0.5f, 0f,
-                x1, 0f, z1, (i + 1) * 0.5f, 0f,
-                ix1, drop, iz1, (i + 1) * 0.5f, 2f,
-                ix0, drop, iz0, i * 0.5f, 2f
+                x0, 0f, z0, i * 0.4f, 0f,
+                x1, 0f, z1, (i + 1) * 0.4f, 0f,
+                bx1, -0.55f, bz1, (i + 1) * 0.4f, 0.35f,
+                bx0, -0.55f, bz0, i * 0.4f, 0.35f
+            )
+            // Deep cliff slab tapering into the abyss
+            mb.quad(
+                bx0, -0.55f, bz0, i * 0.4f, 0.35f,
+                bx1, -0.55f, bz1, (i + 1) * 0.4f, 0.35f,
+                ix1, drop, iz1, (i + 1) * 0.4f, 3.0f,
+                ix0, drop, iz0, i * 0.4f, 3.0f
             )
         }
         return mb.build()
@@ -338,181 +512,178 @@ class ProceduralAssets {
             val a = (i.toFloat() / count) * (2f * PI.toFloat())
             val cx = cos(a) * radius
             val cz = sin(a) * radius
-            val h = if (i % 4 == 0) 0.34f else 0.14f
-            mb.box(cx, h * 0.5f + 0.01f, cz, 0.24f, h, 0.24f)
+            val isMajor = i % 4 == 0
+            val h = if (isMajor) 0.56f else 0.18f
+            val w = if (isMajor) 0.30f else 0.22f
+            mb.taperedBox(cx, h * 0.5f + 0.01f, cz, w, w, w * 0.38f, w * 0.38f, h)
         }
         return mb.build()
     }
 
     private fun buildCoverPillarBody(radius: Float, height: Float, sides: Int): GlMesh {
         val mb = MeshBuilder()
-        val topR = radius * 0.88f
-        val baseR = radius * 1.04f
-        for (i in 0 until sides) {
-            val a0 = (i.toFloat() / sides) * (2f * PI.toFloat())
-            val a1 = ((i + 1).toFloat() / sides) * (2f * PI.toFloat())
-            val bx0 = cos(a0) * baseR; val bz0 = sin(a0) * baseR
-            val bx1 = cos(a1) * baseR; val bz1 = sin(a1) * baseR
-            val tx0 = cos(a0) * topR;  val tz0 = sin(a0) * topR
-            val tx1 = cos(a1) * topR;  val tz1 = sin(a1) * topR
-            // Outer beveled side face
-            mb.quad(
-                bx0, 0f, bz0, i.toFloat(), 0f,
-                bx1, 0f, bz1, (i + 1).toFloat(), 0f,
-                tx1, height, tz1, (i + 1).toFloat(), 1.2f,
-                tx0, height, tz0, i.toFloat(), 1.2f
-            )
-            // Flat standable obsidian top cap
-            mb.tri(
-                0f, height, 0f, 0.5f, 0.5f,
-                tx1, height, tz1, cos(a1) * 0.5f + 0.5f, sin(a1) * 0.5f + 0.5f,
-                tx0, height, tz0, cos(a0) * 0.5f + 0.5f, sin(a0) * 0.5f + 0.5f
-            )
-        }
+        // Plinth base
+        mb.frustum(0f, 0.14f, 0f, radius * 1.18f, radius * 1.06f, 0.28f, sides)
+        // Fluted carved shaft
+        mb.frustum(0f, height * 0.5f, 0f, radius * 1.02f, radius * 0.86f, height - 0.18f, sides)
+        // Beveled obsidian cap
+        mb.frustum(0f, height - 0.08f, 0f, radius * 0.98f, radius * 0.90f, 0.16f, sides)
         return mb.build()
     }
 
     private fun buildCoverPillarRune(radius: Float, height: Float, sides: Int): GlMesh {
         val mb = MeshBuilder()
-        val bandY = height - 0.14f
-        val r = radius * 0.94f
+        val bandY = height - 0.16f
+        val r = radius * 0.98f
         for (i in 0 until sides) {
             val a = (i.toFloat() / sides) * (2f * PI.toFloat()) + (PI.toFloat() / sides)
             val cx = cos(a) * r
             val cz = sin(a) * r
-            mb.box(cx, bandY, cz, 0.22f, 0.12f, 0.22f)
+            mb.taperedBox(cx, bandY, cz, 0.20f, 0.20f, 0.12f, 0.12f, 0.18f)
+            mb.box(cos(a) * (radius * 1.01f), height * 0.45f, sin(a) * (radius * 1.01f), 0.08f, height * 0.45f, 0.08f)
         }
-        // Subtle glowing corner cap ring marker on top
-        mb.box(0f, height + 0.025f, 0f, 0.55f, 0.05f, 0.55f)
+        mb.frustum(0f, height + 0.03f, 0f, 0.42f, 0.24f, 0.06f, 6)
         return mb.build()
     }
 
     private fun buildDagger(): GlMesh {
         val mb = MeshBuilder()
-        // Elongated crystal blade pointing along -Z
-        val tipZ = -0.78f
-        val baseZ = 0.36f
-        val w = 0.12f
-        val h = 0.06f
-        // Front pyramid
-        mb.tri(0f, 0f, tipZ, 0.5f, 1f, w, 0f, 0f, 1f, 0f, 0f, h, 0f, 0f, 0f)
-        mb.tri(0f, 0f, tipZ, 0.5f, 1f, 0f, h, 0f, 0f, 0f, -w, 0f, 0f, 1f, 0f)
-        mb.tri(0f, 0f, tipZ, 0.5f, 1f, -w, 0f, 0f, 1f, 0f, 0f, -h, 0f, 0f, 0f)
-        mb.tri(0f, 0f, tipZ, 0.5f, 1f, 0f, -h, 0f, 0f, 0f, w, 0f, 0f, 1f, 0f)
-        // Rear tail
-        mb.tri(0f, 0f, baseZ, 0.5f, 1f, 0f, h, 0f, 0f, 0f, w, 0f, 0f, 1f, 0f)
-        mb.tri(0f, 0f, baseZ, 0.5f, 1f, -w, 0f, 0f, 1f, 0f, 0f, h, 0f, 0f, 0f)
-        mb.tri(0f, 0f, baseZ, 0.5f, 1f, 0f, -h, 0f, 0f, 0f, -w, 0f, 0f, 1f, 0f)
-        mb.tri(0f, 0f, baseZ, 0.5f, 1f, w, 0f, 0f, 1f, 0f, 0f, -h, 0f, 0f, 0f)
+        // Faceted ritual obsidian shard pointing along -Z with swept crossguard
+        val tipZ = -0.92f
+        val midZ = -0.05f
+        val baseZ = 0.40f
+        val w = 0.14f
+        val h = 0.065f
+        mb.tri(0f, 0f, tipZ, 0.5f, 1f, w, 0f, midZ, 1f, 0f, 0f, h, midZ, 0f, 0f)
+        mb.tri(0f, 0f, tipZ, 0.5f, 1f, 0f, h, midZ, 0f, 0f, -w, 0f, midZ, 1f, 0f)
+        mb.tri(0f, 0f, tipZ, 0.5f, 1f, -w, 0f, midZ, 1f, 0f, 0f, -h, midZ, 0f, 0f)
+        mb.tri(0f, 0f, tipZ, 0.5f, 1f, 0f, -h, midZ, 0f, 0f, w, 0f, midZ, 1f, 0f)
+
+        mb.tri(0f, 0f, baseZ, 0.5f, 1f, 0f, h, midZ, 0f, 0f, w, 0f, midZ, 1f, 0f)
+        mb.tri(0f, 0f, baseZ, 0.5f, 1f, -w, 0f, midZ, 1f, 0f, 0f, h, midZ, 0f, 0f)
+        mb.tri(0f, 0f, baseZ, 0.5f, 1f, 0f, -h, midZ, 0f, 0f, -w, 0f, midZ, 1f, 0f)
+        mb.tri(0f, 0f, baseZ, 0.5f, 1f, w, 0f, midZ, 1f, 0f, 0f, -h, midZ, 0f, 0f)
+        // Crossguard quillions
+        mb.rotatedBox(-0.16f, 0f, 0.04f, 0.22f, 0.04f, 0.06f, 0f, 22f, 0f)
+        mb.rotatedBox(0.16f, 0f, 0.04f, 0.22f, 0.04f, 0.06f, 0f, -22f, 0f)
         return mb.build()
     }
 
     private fun buildOctahedron(r: Float, h: Float): GlMesh {
         val mb = MeshBuilder()
-        mb.tri(0f, h, 0f, 0.5f, 1f, r, 0f, 0f, 1f, 0f, 0f, 0f, r, 0f, 0f)
-        mb.tri(0f, h, 0f, 0.5f, 1f, 0f, 0f, r, 1f, 0f, -r, 0f, 0f, 0f, 0f)
-        mb.tri(0f, h, 0f, 0.5f, 1f, -r, 0f, 0f, 1f, 0f, 0f, 0f, -r, 0f, 0f)
-        mb.tri(0f, h, 0f, 0.5f, 1f, 0f, 0f, -r, 1f, 0f, r, 0f, 0f, 0f, 0f)
-
-        mb.tri(0f, -h, 0f, 0.5f, 1f, 0f, 0f, r, 1f, 0f, r, 0f, 0f, 0f, 0f)
-        mb.tri(0f, -h, 0f, 0.5f, 1f, -r, 0f, 0f, 1f, 0f, 0f, 0f, r, 0f, 0f)
-        mb.tri(0f, -h, 0f, 0.5f, 1f, 0f, 0f, -r, 1f, 0f, -r, 0f, 0f, 0f, 0f)
-        mb.tri(0f, -h, 0f, 0.5f, 1f, r, 0f, 0f, 1f, 0f, 0f, 0f, -r, 0f, 0f)
+        mb.frustum(0f, h * 0.5f, 0f, r, 0f, h, 6, capTop = false, capBot = false)
+        mb.frustum(0f, -h * 0.5f, 0f, 0f, r, h, 6, capTop = false, capBot = false)
         return mb.build()
     }
 
     private fun buildSkull(horned: Boolean): GlMesh {
         val mb = MeshBuilder()
-        // Cranium
-        mb.box(0f, 0.14f, 0f, 0.92f, 0.86f, 0.98f)
-        // Jaw
-        mb.box(0f, -0.36f, 0.16f, 0.60f, 0.34f, 0.62f)
-        // Brow ridge
-        mb.box(0f, 0.28f, 0.48f, 0.86f, 0.16f, 0.16f)
-        // Cheekbones
-        mb.box(-0.36f, -0.06f, 0.42f, 0.22f, 0.24f, 0.22f)
-        mb.box(0.36f, -0.06f, 0.42f, 0.22f, 0.24f, 0.22f)
+        // Sculpted domed cranium with tapered occipital ridge
+        mb.taperedBox(0f, 0.16f, -0.02f, 0.88f, 0.94f, 0.72f, 0.78f, 0.82f)
+        mb.taperedBox(0f, 0.56f, -0.08f, 0.70f, 0.74f, 0.42f, 0.46f, 0.22f)
+        // Aggressive overhanging brow ridge
+        mb.rotatedBox(0f, 0.28f, 0.47f, 0.88f, 0.15f, 0.18f, -12f, 0f, 0f)
+        // Flared cheekbones & fangs
+        mb.rotatedBox(-0.37f, -0.04f, 0.39f, 0.24f, 0.24f, 0.24f, 0f, 18f, -10f)
+        mb.rotatedBox(0.37f, -0.04f, 0.39f, 0.24f, 0.24f, 0.24f, 0f, -18f, 10f)
+        // Articulated jaw + teeth spires
+        mb.taperedBox(0f, -0.35f, 0.14f, 0.46f, 0.48f, 0.60f, 0.62f, 0.32f)
+        mb.taperedBox(-0.18f, -0.18f, 0.42f, 0.08f, 0.08f, 0.02f, 0.02f, 0.18f)
+        mb.taperedBox(0.18f, -0.18f, 0.42f, 0.08f, 0.08f, 0.02f, 0.02f, 0.18f)
+        mb.taperedBox(0f, -0.16f, 0.45f, 0.08f, 0.08f, 0.02f, 0.02f, 0.14f)
         if (horned) {
-            // Sharp infernal horns for Skull II
-            mb.box(-0.48f, 0.62f, -0.04f, 0.20f, 0.52f, 0.22f)
-            mb.box(0.48f, 0.62f, -0.04f, 0.20f, 0.52f, 0.22f)
-            mb.box(-0.60f, 0.94f, -0.18f, 0.16f, 0.38f, 0.16f)
-            mb.box(0.60f, 0.94f, -0.18f, 0.16f, 0.38f, 0.16f)
-            // Back spine crest
-            mb.box(0f, 0.64f, -0.32f, 0.18f, 0.32f, 0.48f)
+            // Sweeping curved demon horns for Hunter Skull II
+            mb.rotatedBox(-0.46f, 0.58f, -0.02f, 0.20f, 0.56f, 0.22f, -18f, 0f, 24f)
+            mb.rotatedBox(-0.68f, 0.96f, -0.22f, 0.14f, 0.52f, 0.14f, -34f, 0f, 34f)
+            mb.rotatedBox(0.46f, 0.58f, -0.02f, 0.20f, 0.56f, 0.22f, -18f, 0f, -24f)
+            mb.rotatedBox(0.68f, 0.96f, -0.22f, 0.14f, 0.52f, 0.14f, -34f, 0f, -34f)
+            // Crown spine crest
+            mb.taperedBox(0f, 0.72f, -0.28f, 0.20f, 0.56f, 0.04f, 0.26f, 0.42f)
         }
         return mb.build()
     }
 
     private fun buildSquidBody(): GlMesh {
         val mb = MeshBuilder()
-        // Tall armored obelisk/carapace dome
-        mb.box(0f, 0.5f, 0f, 1.55f, 2.2f, 1.55f)
-        mb.box(0f, 1.8f, 0f, 1.15f, 0.9f, 1.15f)
-        mb.box(0f, 2.4f, 0f, 0.6f, 0.8f, 0.6f)
-        // Four sweeping armor skirts/tentacles
+        // Sculpted Lovecraftian Star-Spawn carapace dome with vertical flutes
+        mb.frustum(0f, 0.55f, 0f, 1.05f, 0.90f, 2.0f, 8)
+        mb.frustum(0f, 1.90f, 0f, 0.92f, 0.52f, 1.15f, 8)
+        mb.frustum(0f, 2.85f, 0f, 0.50f, 0.08f, 0.92f, 6)
+        // Crown fins
         for (i in 0 until 4) {
-            val a = i * (PI.toFloat() * 0.5f) + 0.78f
-            val tx = cos(a) * 0.95f
-            val tz = sin(a) * 0.95f
-            mb.box(tx, -0.8f, tz, 0.40f, 1.8f, 0.40f)
-            mb.box(tx * 1.25f, -1.85f, tz * 1.25f, 0.28f, 1.1f, 0.28f)
+            val a = i * (PI.toFloat() * 0.5f)
+            mb.rotatedBox(
+                cos(a) * 0.85f, 1.25f, sin(a) * 0.85f,
+                0.18f, 1.65f, 0.58f,
+                0f, -Math.toDegrees(a.toDouble()).toFloat(), 0f
+            )
+        }
+        // 6 sweeping curved abyssal tentacles beneath the mantle
+        for (i in 0 until 6) {
+            val a = i * (2f * PI.toFloat() / 6f) + 0.25f
+            val tx = cos(a) * 0.88f
+            val tz = sin(a) * 0.88f
+            mb.frustum(tx, -0.95f, tz, 0.24f, 0.30f, 1.75f, 5, topShiftX = -tx * 0.22f, topShiftZ = -tz * 0.22f)
+            mb.frustum(
+                tx * 1.32f, -2.05f, tz * 1.32f,
+                0.08f, 0.22f, 1.35f, 5,
+                topShiftX = -tx * 0.40f, topShiftZ = -tz * 0.40f
+            )
         }
         return mb.build()
     }
 
     private fun buildCentipedeSegment(): GlMesh {
         val mb = MeshBuilder()
-        mb.box(0f, 0f, 0f, 1.12f, 0.96f, 1.05f)
-        // Ribbed legs on sides
-        mb.box(-0.74f, -0.12f, 0f, 0.38f, 0.24f, 0.20f)
-        mb.box(0.74f, -0.12f, 0f, 0.38f, 0.24f, 0.20f)
-        mb.box(-0.92f, -0.34f, 0f, 0.16f, 0.32f, 0.16f)
-        mb.box(0.92f, -0.34f, 0f, 0.16f, 0.32f, 0.16f)
-        // Armored dorsal spine crest
-        mb.box(0f, 0.56f, 0f, 0.32f, 0.28f, 0.56f)
+        // Sculpted curved chitin carapace ring + dorsal keel + angled legs
+        mb.taperedBox(0f, 0.04f, 0f, 1.16f, 1.04f, 0.92f, 0.88f, 0.88f)
+        mb.taperedBox(0f, 0.56f, -0.02f, 0.34f, 0.62f, 0.08f, 0.32f, 0.38f)
+        for (side in -1..1 step 2) {
+            val s = side.toFloat()
+            mb.rotatedBox(s * 0.72f, -0.08f, 0f, 0.48f, 0.16f, 0.18f, 0f, 0f, -s * 18f)
+            mb.rotatedBox(s * 0.98f, -0.34f, 0f, 0.15f, 0.46f, 0.15f, 0f, 0f, s * 22f)
+        }
         return mb.build()
     }
 
     private fun buildCentipedeHead(): GlMesh {
         val mb = MeshBuilder()
-        // Broader armored skull
-        mb.box(0f, 0.06f, 0f, 1.42f, 1.08f, 1.28f)
-        // Heavy brow plate
-        mb.box(0f, 0.42f, 0.54f, 1.24f, 0.24f, 0.28f)
-        // Menacing curved mandibles extending forward (+Z)
-        mb.box(-0.56f, -0.18f, 0.88f, 0.24f, 0.26f, 0.68f)
-        mb.box(0.56f, -0.18f, 0.88f, 0.24f, 0.26f, 0.68f)
-        mb.box(-0.42f, -0.18f, 1.28f, 0.20f, 0.22f, 0.26f)
-        mb.box(0.42f, -0.18f, 1.28f, 0.20f, 0.22f, 0.26f)
-        // Swept crown horns
-        mb.box(-0.62f, 0.72f, -0.32f, 0.20f, 0.48f, 0.24f)
-        mb.box(0.62f, 0.72f, -0.32f, 0.20f, 0.48f, 0.24f)
+        mb.taperedBox(0f, 0.08f, -0.02f, 1.48f, 1.30f, 1.16f, 1.02f, 1.08f)
+        mb.rotatedBox(0f, 0.44f, 0.56f, 1.30f, 0.22f, 0.32f, -15f, 0f, 0f)
+        // Curved scythe mandibles sweeping inward forward (+Z)
+        mb.rotatedBox(-0.62f, -0.18f, 0.84f, 0.22f, 0.24f, 0.76f, 0f, 22f, 0f)
+        mb.rotatedBox(0.62f, -0.18f, 0.84f, 0.22f, 0.24f, 0.76f, 0f, -22f, 0f)
+        mb.rotatedBox(-0.34f, -0.18f, 1.34f, 0.16f, 0.18f, 0.44f, 0f, 48f, 0f)
+        mb.rotatedBox(0.34f, -0.18f, 1.34f, 0.16f, 0.18f, 0.44f, 0f, -48f, 0f)
+        // Swept crown antennae horns
+        mb.rotatedBox(-0.64f, 0.78f, -0.28f, 0.18f, 0.62f, 0.18f, -24f, 0f, 22f)
+        mb.rotatedBox(0.64f, 0.78f, -0.28f, 0.18f, 0.62f, 0.18f, -24f, 0f, -22f)
         return mb.build()
     }
 
     private fun buildCentipedeEyes(): GlMesh {
         val mb = MeshBuilder()
-        mb.box(-0.38f, 0.20f, 0.66f, 0.26f, 0.16f, 0.12f)
-        mb.box(0.38f, 0.20f, 0.66f, 0.26f, 0.16f, 0.12f)
+        mb.rotatedBox(-0.38f, 0.22f, 0.66f, 0.28f, 0.16f, 0.10f, 0f, 12f, -12f)
+        mb.rotatedBox(0.38f, 0.22f, 0.66f, 0.28f, 0.16f, 0.10f, 0f, -12f, 12f)
         return mb.build()
     }
 
     private fun buildSpider(): GlMesh {
         val mb = MeshBuilder()
-        // Low menacing abdomen + thorax
-        mb.box(0f, 0.14f, -0.22f, 0.92f, 0.54f, 0.96f)
-        mb.box(0f, 0.08f, 0.34f, 0.58f, 0.38f, 0.50f)
-        // 6 angular legs
+        // Sculpted bulbous abdomen + angular thorax + fangs
+        mb.frustum(0f, 0.18f, -0.28f, 0.50f, 0.34f, 0.72f, 6)
+        mb.taperedBox(0f, 0.10f, 0.34f, 0.60f, 0.52f, 0.44f, 0.40f, 0.36f)
+        mb.taperedBox(-0.18f, -0.02f, 0.68f, 0.10f, 0.26f, 0.03f, 0.04f, 0.18f)
+        mb.taperedBox(0.18f, -0.02f, 0.68f, 0.10f, 0.26f, 0.03f, 0.04f, 0.18f)
+        // 8 jagged arachnid legs
+        val zOffsets = floatArrayOf(-0.42f, -0.14f, 0.14f, 0.40f)
         for (side in -1..1 step 2) {
             val sx = side.toFloat()
-            mb.box(sx * 0.68f, 0.02f, -0.35f, 0.55f, 0.14f, 0.14f)
-            mb.box(sx * 0.74f, 0.02f, 0.02f, 0.60f, 0.14f, 0.14f)
-            mb.box(sx * 0.66f, 0.02f, 0.36f, 0.52f, 0.14f, 0.14f)
-            // Knee spikes dropping toward ground
-            mb.box(sx * 0.92f, -0.22f, -0.35f, 0.14f, 0.46f, 0.14f)
-            mb.box(sx * 0.98f, -0.22f, 0.02f, 0.14f, 0.46f, 0.14f)
-            mb.box(sx * 0.88f, -0.22f, 0.36f, 0.14f, 0.46f, 0.14f)
+            for (i in zOffsets.indices) {
+                val z = zOffsets[i]
+                mb.rotatedBox(sx * 0.68f, 0.16f, z, 0.62f, 0.11f, 0.11f, 0f, 0f, sx * 24f)
+                mb.rotatedBox(sx * 1.02f, -0.18f, z, 0.11f, 0.62f, 0.11f, 0f, 0f, sx * 16f)
+            }
         }
         return mb.build()
     }
@@ -520,33 +691,66 @@ class ProceduralAssets {
     private fun buildTelegraphCylinder(): GlMesh {
         val mb = MeshBuilder()
         val r = 0.78f
-        val h = 11.0f
-        val segs = 10
+        val h = 13.0f
+        val segs = 14
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (2f * PI.toFloat())
             val a1 = ((i + 1).toFloat() / segs) * (2f * PI.toFloat())
             val x0 = cos(a0) * r; val z0 = sin(a0) * r
             val x1 = cos(a1) * r; val z1 = sin(a1) * r
-            mb.quad(x0, 0f, z0, 0f, 0f, x1, 0f, z1, 1f, 0f, x1, h, z1, 1f, 1f, x0, h, z0, 0f, 1f)
-            // Backface so it renders cleanly from inside or out
-            mb.quad(x1, 0f, z1, 0f, 0f, x0, 0f, z0, 1f, 0f, x0, h, z0, 1f, 1f, x1, h, z1, 0f, 1f)
+            val tx0 = cos(a0) * r * 0.55f; val tz0 = sin(a0) * r * 0.55f
+            val tx1 = cos(a1) * r * 0.55f; val tz1 = sin(a1) * r * 0.55f
+            mb.quad(x0, 0f, z0, 0f, 0f, x1, 0f, z1, 1f, 0f, tx1, h, tz1, 1f, 1f, tx0, h, tz0, 0f, 1f)
+            mb.quad(x1, 0f, z1, 0f, 0f, x0, 0f, z0, 1f, 0f, tx0, h, tz0, 1f, 1f, tx1, h, tz1, 0f, 1f)
         }
         return mb.build()
     }
 
     private fun buildRightHand(): GlMesh {
         val mb = MeshBuilder()
-        // Sculpted forearm + palm oriented away from camera (-Z)
-        mb.box(0f, -0.14f, 0.30f, 0.18f, 0.15f, 0.44f)
-        // Palm block
-        mb.box(0f, -0.02f, 0.04f, 0.22f, 0.18f, 0.18f)
-        // 4 outstretched angular fingers pointing forward
-        mb.box(-0.085f, 0.06f, -0.11f, 0.042f, 0.042f, 0.18f)
-        mb.box(-0.028f, 0.08f, -0.14f, 0.042f, 0.042f, 0.22f)
-        mb.box(0.030f, 0.07f, -0.13f, 0.042f, 0.042f, 0.20f)
-        mb.box(0.084f, 0.04f, -0.10f, 0.038f, 0.038f, 0.16f)
-        // Thumb flaring inward
-        mb.box(-0.14f, 0.02f, -0.02f, 0.046f, 0.046f, 0.14f)
+        // Sculpted clawed gauntleted forearm with glowing rune bracer
+        mb.taperedBox(0f, -0.15f, 0.32f, 0.19f, 0.46f, 0.16f, 0.40f, 0.16f)
+        mb.box(0f, -0.09f, 0.19f, 0.21f, 0.18f, 0.08f) // wrist cuff
+        // Angular palm plate
+        mb.taperedBox(0f, -0.01f, 0.03f, 0.23f, 0.20f, 0.20f, 0.16f, 0.17f)
+        // 4 curved clawed fingers pointing toward -Z
+        mb.rotatedBox(-0.086f, 0.06f, -0.11f, 0.042f, 0.040f, 0.20f, -12f, 6f, 0f)
+        mb.rotatedBox(-0.028f, 0.085f, -0.145f, 0.044f, 0.042f, 0.24f, -10f, 2f, 0f)
+        mb.rotatedBox(0.030f, 0.075f, -0.135f, 0.042f, 0.040f, 0.22f, -12f, -3f, 0f)
+        mb.rotatedBox(0.085f, 0.045f, -0.105f, 0.038f, 0.038f, 0.17f, -16f, -8f, 0f)
+        // Flared opposable thumb
+        mb.rotatedBox(-0.145f, 0.02f, -0.02f, 0.046f, 0.044f, 0.15f, 8f, 28f, 0f)
+        return mb.build()
+    }
+
+    private fun buildFpVoidLance(): GlMesh {
+        val mb = MeshBuilder()
+        // Dramatic first-person astral spear barrel + crystal chamber + twin emitter forks (-Z)
+        mb.frustum(0f, -0.03f, 0.22f, 0.085f, 0.075f, 0.56f, 6)
+        mb.rotatedBox(0f, 0.02f, -0.10f, 0.16f, 0.14f, 0.72f, 90f, 0f, 0f)
+        // Twin swept astral emitter prongs framing the tip
+        mb.rotatedBox(-0.13f, 0.04f, -0.58f, 0.048f, 0.055f, 0.72f, -4f, -6f, 0f)
+        mb.rotatedBox(0.13f, 0.04f, -0.58f, 0.048f, 0.055f, 0.72f, -4f, 6f, 0f)
+        // Central spear spike
+        mb.rotatedBox(0f, 0.04f, -0.78f, 0.05f, 0.05f, 0.92f, 0f, 0f, 45f)
+        // Rear stabilizer fins
+        mb.rotatedBox(-0.14f, 0.0f, 0.14f, 0.16f, 0.035f, 0.28f, 0f, 24f, 0f)
+        mb.rotatedBox(0.14f, 0.0f, 0.14f, 0.16f, 0.035f, 0.28f, 0f, -24f, 0f)
+        return mb.build()
+    }
+
+    private fun buildFpReaperScythe(): GlMesh {
+        val mb = MeshBuilder()
+        // Curved ossuary haft + massive sweeping crescent blade held diagonally in FP view
+        mb.rotatedBox(0.06f, -0.06f, 0.14f, 0.065f, 0.065f, 1.05f, 12f, -8f, 0f)
+        // Collar socket with horned skull clamp
+        mb.rotatedBox(-0.02f, 0.10f, -0.34f, 0.18f, 0.16f, 0.18f, 0f, 0f, 14f)
+        // Sweeping multi-segment curved scythe crescent arcing left across the screen
+        mb.rotatedBox(-0.22f, 0.16f, -0.36f, 0.42f, 0.048f, 0.18f, 0f, -12f, 18f)
+        mb.rotatedBox(-0.56f, 0.22f, -0.26f, 0.40f, 0.042f, 0.16f, 0f, -32f, 28f)
+        mb.rotatedBox(-0.82f, 0.18f, -0.06f, 0.34f, 0.035f, 0.13f, 0f, -54f, 36f)
+        // Trailing spine barb
+        mb.rotatedBox(0.16f, 0.18f, -0.32f, 0.26f, 0.04f, 0.08f, 0f, 18f, -26f)
         return mb.build()
     }
 
@@ -565,20 +769,44 @@ class ProceduralAssets {
         return mb.build()
     }
 
+    private fun buildEclipseDisc(radius: Float, segs: Int): GlMesh {
+        val mb = MeshBuilder()
+        // Solid obsidian dark heart facing +Z toward the arena
+        for (i in 0 until segs) {
+            val a0 = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val a1 = ((i + 1).toFloat() / segs) * (2f * PI.toFloat())
+            mb.tri(
+                0f, 0f, 0f, 0.5f, 0.5f,
+                cos(a0) * radius, sin(a0) * radius, 0f, 1f, 0f,
+                cos(a1) * radius, sin(a1) * radius, 0f, 0f, 1f
+            )
+        }
+        return mb.build()
+    }
+
+    private fun buildOuterCosmicTendril(): GlMesh {
+        val mb = MeshBuilder()
+        // Colossal writhing Lovecraftian spire erupting out of the abyssal mist
+        mb.frustum(0f, 4.0f, 0f, 2.2f, 1.55f, 10.0f, 7, twistRad = 0.45f, topShiftX = 1.1f)
+        mb.frustum(1.1f, 12.8f, 0.4f, 1.52f, 0.85f, 9.2f, 7, twistRad = 0.55f, topShiftX = -1.6f, topShiftZ = 0.9f)
+        mb.frustum(-0.5f, 20.6f, 1.3f, 0.82f, 0.16f, 8.2f, 6, twistRad = 0.70f, topShiftX = 1.4f, topShiftZ = -0.6f)
+        return mb.build()
+    }
+
     private fun buildSkullEyes(): GlMesh {
         val mb = MeshBuilder()
-        // Menacing glowing forward-facing twin eye sockets
-        mb.box(-0.22f, 0.12f, 0.49f, 0.22f, 0.14f, 0.08f)
-        mb.box(0.22f, 0.12f, 0.49f, 0.22f, 0.14f, 0.08f)
+        mb.rotatedBox(-0.22f, 0.13f, 0.49f, 0.24f, 0.13f, 0.08f, 0f, 8f, -12f)
+        mb.rotatedBox(0.22f, 0.13f, 0.49f, 0.24f, 0.13f, 0.08f, 0f, -8f, 12f)
         return mb.build()
     }
 
     private fun buildMuzzleFlash(): GlMesh {
         val mb = MeshBuilder()
-        // Sharp crossed retro star flare oriented on XY plane facing camera
-        mb.box(0f, 0f, 0f, 0.44f, 0.06f, 0.04f)
-        mb.box(0f, 0f, 0f, 0.06f, 0.44f, 0.04f)
-        mb.box(0f, 0f, 0f, 0.16f, 0.16f, 0.05f)
+        mb.rotatedBox(0f, 0f, 0f, 0.52f, 0.05f, 0.04f, 0f, 0f, 0f)
+        mb.rotatedBox(0f, 0f, 0f, 0.05f, 0.52f, 0.04f, 0f, 0f, 0f)
+        mb.rotatedBox(0f, 0f, 0f, 0.36f, 0.04f, 0.04f, 0f, 0f, 45f)
+        mb.rotatedBox(0f, 0f, 0f, 0.36f, 0.04f, 0.04f, 0f, 0f, -45f)
+        mb.box(0f, 0f, 0f, 0.14f, 0.14f, 0.05f)
         return mb.build()
     }
 
@@ -590,219 +818,323 @@ class ProceduralAssets {
 
     private fun buildCultist(): GlMesh {
         val mb = MeshBuilder()
-        // Hooded dark robe torso + floating pointed cowl + outstretched hands
-        mb.box(0f, -0.35f, 0f, 0.92f, 1.45f, 0.78f)
-        mb.box(0f, 0.52f, 0f, 0.72f, 0.68f, 0.74f)
-        mb.box(0f, 1.02f, -0.06f, 0.42f, 0.44f, 0.52f)
-        mb.box(-0.62f, 0.12f, 0.25f, 0.30f, 0.24f, 0.56f)
-        mb.box(0.62f, 0.12f, 0.25f, 0.30f, 0.24f, 0.56f)
+        // Sweeping flared dark robe + hunched mantle + sharp hooded cowl + crooked staff
+        mb.frustum(0f, -0.45f, 0f, 0.72f, 0.38f, 1.55f, 7)
+        mb.taperedBox(0f, 0.44f, 0f, 0.86f, 0.78f, 0.58f, 0.60f, 0.58f)
+        mb.taperedBox(0f, 1.00f, -0.05f, 0.48f, 0.56f, 0.10f, 0.14f, 0.64f, topShiftZ = -0.18f)
+        // Outstretched arms holding ritual staff
+        mb.rotatedBox(-0.56f, 0.18f, 0.22f, 0.22f, 0.20f, 0.56f, -10f, 18f, 0f)
+        mb.rotatedBox(0.56f, 0.18f, 0.22f, 0.22f, 0.20f, 0.56f, -10f, -18f, 0f)
+        mb.frustum(0.68f, 0.18f, 0.42f, 0.05f, 0.06f, 1.85f, 5)
+        mb.rotatedBox(0.68f, 1.18f, 0.46f, 0.28f, 0.18f, 0.28f, 12f, 35f, 15f)
         return mb.build()
     }
 
     private fun buildAbomination(): GlMesh {
         val mb = MeshBuilder()
-        // Lovecraftian Elder Eye mass with 8 radiating jagged tentacle horns
-        mb.box(0f, 0f, 0f, 2.35f, 2.25f, 2.15f)
-        mb.box(0f, 0f, 0f, 2.85f, 1.45f, 1.45f)
-        mb.box(0f, 0f, 0f, 1.45f, 2.85f, 1.45f)
-        for (i in 0 until 8) {
-            val a = i * (2f * PI.toFloat() / 8f)
-            val tx = cos(a) * 1.85f
-            val ty = sin(a) * 1.85f
-            mb.box(tx, ty, -0.25f, 0.42f, 0.42f, 1.35f)
-            mb.box(tx * 1.32f, ty * 1.32f, -0.75f, 0.28f, 0.28f, 1.1f)
+        // Multi-faceted Eldritch Elder Eye mass with 10 curving barbed tentacle horns
+        mb.frustum(0f, 0f, 0f, 1.38f, 1.05f, 1.65f, 10)
+        mb.frustum(0f, -1.10f, 0f, 0.65f, 1.38f, 0.65f, 10)
+        mb.frustum(0f, 1.10f, 0f, 1.05f, 0.55f, 0.65f, 10)
+        for (i in 0 until 10) {
+            val a = i * (2f * PI.toFloat() / 10f)
+            val tx = cos(a) * 1.82f
+            val ty = sin(a) * 1.82f
+            val deg = Math.toDegrees(a.toDouble()).toFloat()
+            mb.rotatedBox(tx, ty, -0.18f, 0.42f, 0.34f, 1.38f, 18f, 0f, deg)
+            mb.rotatedBox(tx * 1.36f, ty * 1.36f, -0.78f, 0.24f, 0.20f, 1.25f, 32f, 0f, deg)
         }
         return mb.build()
     }
 
     private fun buildTendril(): GlMesh {
         val mb = MeshBuilder()
-        // Segmented jagged spire emerging vertically from stone slab
-        mb.box(0f, 0.55f, 0f, 0.92f, 1.1f, 0.92f)
-        mb.box(0.08f, 1.55f, -0.05f, 0.68f, 1.2f, 0.68f)
-        mb.box(-0.08f, 2.55f, 0.06f, 0.48f, 1.1f, 0.48f)
-        mb.box(0.04f, 3.38f, -0.02f, 0.28f, 0.9f, 0.28f)
+        mb.frustum(0f, 0.6f, 0f, 0.62f, 0.44f, 1.2f, 6, twistRad = 0.35f, topShiftX = 0.09f)
+        mb.frustum(0.09f, 1.7f, -0.04f, 0.43f, 0.28f, 1.2f, 6, twistRad = 0.45f, topShiftX = -0.18f, topShiftZ = 0.09f)
+        mb.frustum(-0.09f, 2.75f, 0.05f, 0.27f, 0.08f, 1.2f, 5, twistRad = 0.55f, topShiftX = 0.14f)
         return mb.build()
     }
 
     private fun buildVoidLance(): GlMesh {
         val mb = MeshBuilder()
-        // Razor-long piercing eldritch spear pointing -Z
-        mb.box(0f, 0f, -0.65f, 0.08f, 0.08f, 2.45f)
-        mb.box(0f, 0f, -1.65f, 0.24f, 0.06f, 0.42f)
-        mb.box(0f, 0f, -1.65f, 0.06f, 0.24f, 0.42f)
+        mb.rotatedBox(0f, 0f, -0.70f, 0.08f, 0.08f, 2.75f, 0f, 0f, 45f)
+        mb.rotatedBox(-0.16f, 0f, -1.55f, 0.36f, 0.05f, 0.44f, 0f, 26f, 0f)
+        mb.rotatedBox(0.16f, 0f, -1.55f, 0.36f, 0.05f, 0.44f, 0f, -26f, 0f)
+        mb.rotatedBox(0f, 0.16f, -1.55f, 0.05f, 0.36f, 0.44f, -26f, 0f, 0f)
+        mb.rotatedBox(0f, -0.16f, -1.55f, 0.05f, 0.36f, 0.44f, 26f, 0f, 0f)
         return mb.build()
     }
 
     private fun buildReaperScythe(): GlMesh {
         val mb = MeshBuilder()
-        // Wide spectral sweeping crescent blade arc
-        mb.box(0f, 0f, -0.35f, 1.55f, 0.08f, 0.28f)
-        mb.box(-1.05f, 0f, -0.05f, 0.78f, 0.08f, 0.24f)
-        mb.box(1.05f, 0f, -0.05f, 0.78f, 0.08f, 0.24f)
-        mb.box(-1.58f, 0f, 0.34f, 0.46f, 0.06f, 0.22f)
-        mb.box(1.58f, 0f, 0.34f, 0.46f, 0.06f, 0.22f)
+        mb.box(0f, 0f, -0.40f, 1.68f, 0.07f, 0.26f)
+        mb.rotatedBox(-1.12f, 0f, -0.10f, 0.86f, 0.065f, 0.24f, 0f, 24f, 0f)
+        mb.rotatedBox(1.12f, 0f, -0.10f, 0.86f, 0.065f, 0.24f, 0f, -24f, 0f)
+        mb.rotatedBox(-1.72f, 0f, 0.36f, 0.54f, 0.05f, 0.20f, 0f, 48f, 0f)
+        mb.rotatedBox(1.72f, 0f, 0.36f, 0.54f, 0.05f, 0.20f, 0f, -48f, 0f)
         return mb.build()
     }
 
     private fun buildAbyssMonolithMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Tall tapered obsidian spire rising out of the abyss with stepped buttresses
-        mb.box(0f, 0f, 0f, 4.4f, 22f, 3.2f)
-        mb.box(0f, 12.2f, 0f, 2.8f, 11f, 2.1f)
-        mb.box(0f, 19.6f, 0f, 1.35f, 7.5f, 1.25f)
-        // Side buttress ribs
-        mb.box(-2.4f, -3.5f, 0f, 1.4f, 14f, 2.1f)
-        mb.box(2.4f, -3.5f, 0f, 1.4f, 14f, 2.1f)
-        // Crown crossbars
-        mb.box(0f, 9.5f, 0f, 5.4f, 0.7f, 3.6f)
+        // Twisted non-Euclidean basalt obelisk rising out of the void with floating shards
+        mb.frustum(0f, 2f, 0f, 3.0f, 2.15f, 22f, 6, twistRad = 0.22f)
+        mb.frustum(0f, 15.8f, 0f, 2.0f, 0.95f, 11f, 6, twistRad = 0.32f, topShiftX = 0.6f)
+        mb.frustum(0.6f, 24.4f, 0f, 0.90f, 0.08f, 7.6f, 5, topShiftX = -0.35f)
+        // Side buttresses & floating cross-monolith
+        mb.taperedBox(-2.6f, -1.5f, 0f, 1.8f, 2.2f, 0.8f, 1.4f, 15f)
+        mb.taperedBox(2.6f, -1.5f, 0f, 1.8f, 2.2f, 0.8f, 1.4f, 15f)
+        mb.rotatedBox(0f, 10.6f, 0f, 5.6f, 0.72f, 3.4f, 0f, 15f, 0f)
         return mb.build()
     }
 
     private fun buildBrazierMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Pedestal base, shaft & flared ember bowl
-        mb.box(0f, 0.25f, 0f, 1.15f, 0.50f, 1.15f)
-        mb.box(0f, 1.05f, 0f, 0.52f, 1.10f, 0.52f)
-        mb.box(0f, 1.72f, 0f, 1.25f, 0.36f, 1.25f)
-        // Corner prongs cradling the fire core
-        mb.box(-0.56f, 2.02f, -0.56f, 0.16f, 0.52f, 0.16f)
-        mb.box(0.56f, 2.02f, -0.56f, 0.16f, 0.52f, 0.16f)
-        mb.box(-0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
-        mb.box(0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
+        mb.frustum(0f, 0.25f, 0f, 0.74f, 0.58f, 0.50f, 6)
+        mb.frustum(0f, 1.05f, 0f, 0.34f, 0.26f, 1.15f, 6)
+        mb.frustum(0f, 1.72f, 0f, 0.50f, 0.78f, 0.42f, 6)
+        for (i in 0 until 4) {
+            val a = i * (PI.toFloat() * 0.5f) + 0.785f
+            mb.rotatedBox(
+                cos(a) * 0.66f, 2.08f, sin(a) * 0.66f,
+                0.15f, 0.62f, 0.15f,
+                0f, -Math.toDegrees(a.toDouble()).toFloat(), 18f
+            )
+        }
         return mb.build()
     }
 
     private fun buildJumpPadMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Low beveled launch plinth + 4 corner braces
-        mb.box(0f, 0.08f, 0f, 2.45f, 0.16f, 2.45f)
-        mb.box(0f, 0.18f, 0f, 1.85f, 0.08f, 1.85f)
-        mb.box(-1.05f, 0.22f, -1.05f, 0.34f, 0.22f, 0.34f)
-        mb.box(1.05f, 0.22f, -1.05f, 0.34f, 0.22f, 0.34f)
-        mb.box(-1.05f, 0.22f, 1.05f, 0.34f, 0.22f, 0.34f)
-        mb.box(1.05f, 0.22f, 1.05f, 0.34f, 0.22f, 0.34f)
+        mb.frustum(0f, 0.08f, 0f, 1.65f, 1.45f, 0.18f, 8)
+        mb.frustum(0f, 0.19f, 0f, 1.18f, 1.05f, 0.08f, 8)
+        for (i in 0 until 4) {
+            val a = i * (PI.toFloat() * 0.5f) + 0.785f
+            mb.rotatedBox(cos(a) * 1.32f, 0.22f, sin(a) * 1.32f, 0.34f, 0.26f, 0.34f, 0f, 45f, 0f)
+        }
         return mb.build()
     }
 
     private fun buildElevatedPlatformMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Unit slab (scaled per platform): top surface at y = 1.0
-        mb.box(0f, 0.86f, 0f, 2.0f, 0.28f, 2.0f)
-        mb.box(0f, 0.62f, 0f, 1.72f, 0.24f, 1.72f)
-        // Four sturdy support pillars anchoring down into the stone floor
-        mb.box(-0.76f, 0.30f, -0.76f, 0.28f, 0.62f, 0.28f)
-        mb.box(0.76f, 0.30f, -0.76f, 0.28f, 0.62f, 0.28f)
-        mb.box(-0.76f, 0.30f, 0.76f, 0.28f, 0.62f, 0.28f)
-        mb.box(0.76f, 0.30f, 0.76f, 0.28f, 0.62f, 0.28f)
+        mb.taperedBox(0f, 0.86f, 0f, 1.92f, 1.92f, 2.06f, 2.06f, 0.28f)
+        mb.taperedBox(0f, 0.62f, 0f, 1.48f, 1.48f, 1.76f, 1.76f, 0.24f)
+        mb.frustum(-0.74f, 0.30f, -0.74f, 0.22f, 0.18f, 0.62f, 6)
+        mb.frustum(0.74f, 0.30f, -0.74f, 0.22f, 0.18f, 0.62f, 6)
+        mb.frustum(-0.74f, 0.30f, 0.74f, 0.22f, 0.18f, 0.62f, 6)
+        mb.frustum(0.74f, 0.30f, 0.74f, 0.22f, 0.18f, 0.62f, 6)
         return mb.build()
     }
 
     private fun buildBarrelMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Bulged magma barrel with thick lower/upper stone-iron hoops
-        mb.box(0f, 0.78f, 0f, 1.05f, 1.56f, 1.05f)
-        mb.box(0f, 0.78f, 0f, 1.24f, 1.02f, 0.86f)
-        mb.box(0f, 0.78f, 0f, 0.86f, 1.02f, 1.24f)
-        // Hoops and lid rim
-        mb.box(0f, 0.24f, 0f, 1.22f, 0.16f, 1.22f)
-        mb.box(0f, 1.32f, 0f, 1.22f, 0.16f, 1.22f)
-        mb.box(0f, 1.62f, 0f, 0.62f, 0.14f, 0.62f)
+        mb.frustum(0f, 0.42f, 0f, 0.56f, 0.72f, 0.82f, 8)
+        mb.frustum(0f, 1.18f, 0f, 0.72f, 0.56f, 0.76f, 8)
+        mb.frustum(0f, 0.24f, 0f, 0.68f, 0.68f, 0.14f, 8)
+        mb.frustum(0f, 1.32f, 0f, 0.68f, 0.68f, 0.14f, 8)
+        mb.frustum(0f, 1.62f, 0f, 0.38f, 0.32f, 0.14f, 8)
         return mb.build()
     }
 
     private fun buildTempleArchMesh(): GlMesh {
         val mb = MeshBuilder()
-        // Monumental gothic/infernal boss temple gateway & side colonnade pillars
-        // Inner grand arch piers
-        mb.box(-8.5f, 10.5f, 0f, 3.8f, 21f, 3.8f)
-        mb.box(8.5f, 10.5f, 0f, 3.8f, 21f, 3.8f)
-        // Stepped pier bases & capitals
-        mb.box(-8.5f, 1.4f, 0f, 5.2f, 2.8f, 5.2f)
-        mb.box(8.5f, 1.4f, 0f, 5.2f, 2.8f, 5.2f)
-        mb.box(-8.5f, 20.6f, 0f, 5.0f, 1.6f, 5.0f)
-        mb.box(8.5f, 20.6f, 0f, 5.0f, 1.6f, 5.0f)
-        // Heavy stepped lintel & pointed gothic crown spanning the portal
-        mb.box(0f, 22.8f, 0f, 23.0f, 2.8f, 4.2f)
-        mb.box(-5.2f, 25.6f, 0f, 7.6f, 2.6f, 3.6f)
-        mb.box(5.2f, 25.6f, 0f, 7.6f, 2.6f, 3.6f)
-        mb.box(0f, 28.4f, 0f, 10.4f, 3.2f, 3.2f)
-        mb.box(0f, 32.2f, 0f, 3.2f, 5.6f, 2.8f)
-        // Flanking colonnade spires extending left and right
-        mb.box(-17.0f, 7.5f, 2.2f, 2.6f, 15f, 2.6f)
-        mb.box(17.0f, 7.5f, 2.2f, 2.6f, 15f, 2.6f)
-        mb.box(-24.2f, 5.6f, 4.8f, 2.2f, 11.2f, 2.2f)
-        mb.box(24.2f, 5.6f, 4.8f, 2.2f, 11.2f, 2.2f)
-        // Connecting colonnade beams
-        mb.box(-12.8f, 14.5f, 1.1f, 8.6f, 1.6f, 2.4f)
-        mb.box(12.8f, 14.5f, 1.1f, 8.6f, 1.6f, 2.4f)
+        // Monumental Cyclopean Gothic-Lovecraftian gateway + ribbed spires + flanking colonnade
+        mb.taperedBox(-8.5f, 10.5f, 0f, 4.4f, 4.4f, 3.2f, 3.2f, 21f)
+        mb.taperedBox(8.5f, 10.5f, 0f, 4.4f, 4.4f, 3.2f, 3.2f, 21f)
+        mb.taperedBox(-8.5f, 1.5f, 0f, 5.8f, 5.8f, 4.8f, 4.8f, 3.0f)
+        mb.taperedBox(8.5f, 1.5f, 0f, 5.8f, 5.8f, 4.8f, 4.8f, 3.0f)
+        mb.taperedBox(-8.5f, 21.0f, 0f, 4.0f, 4.0f, 5.4f, 5.4f, 1.8f)
+        mb.taperedBox(8.5f, 21.0f, 0f, 4.0f, 4.0f, 5.4f, 5.4f, 1.8f)
+        // Stepped pointed arch crown & central spire
+        mb.taperedBox(0f, 23.0f, 0f, 23.5f, 4.4f, 19.5f, 3.8f, 2.8f)
+        mb.rotatedBox(-5.6f, 26.2f, 0f, 8.2f, 2.6f, 3.6f, 0f, 0f, 24f)
+        mb.rotatedBox(5.6f, 26.2f, 0f, 8.2f, 2.6f, 3.6f, 0f, 0f, -24f)
+        mb.taperedBox(0f, 29.0f, 0f, 9.6f, 3.4f, 4.4f, 2.6f, 4.2f)
+        mb.frustum(0f, 34.4f, 0f, 2.1f, 0.14f, 7.6f, 6)
+        // Flanking tilted colonnade obelisks
+        mb.frustum(-17.0f, 7.5f, 2.2f, 1.8f, 0.85f, 16f, 6, topShiftX = 0.8f)
+        mb.frustum(17.0f, 7.5f, 2.2f, 1.8f, 0.85f, 16f, 6, topShiftX = -0.8f)
+        mb.frustum(-24.2f, 5.6f, 4.8f, 1.45f, 0.55f, 12.2f, 6, topShiftX = 1.2f)
+        mb.frustum(24.2f, 5.6f, 4.8f, 1.45f, 0.55f, 12.2f, 6, topShiftX = -1.2f)
+        mb.rotatedBox(-12.8f, 14.5f, 1.1f, 8.8f, 1.5f, 2.2f, 0f, 0f, -8f)
+        mb.rotatedBox(12.8f, 14.5f, 1.1f, 8.8f, 1.5f, 2.2f, 0f, 0f, 8f)
         return mb.build()
     }
 
+    /**
+     * 256x256 carved Cyclopean Lovecraftian basalt flagstones with beveled seams,
+     * faint verdigris dampness, hairline fractures, and etched eldritch slab borders.
+     */
     private fun createStoneTexture(): Int {
-        val size = 64
+        val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(size * size)
         val rng = Random(1337)
         for (y in 0 until size) {
-            val ty = y % 32
-            val offsetRow = (y / 32) * 16
+            val rowIdx = y / 64
+            val ty = y % 64
+            val offsetX = (rowIdx and 1) * 32
             val rowBase = y * size
             for (x in 0 until size) {
-                val tx = x % 32
-                val mortar = ty == 0 || ty == 31 || ((x + offsetRow) % 32 == 0)
-                val crack = (x * 7 + y * 13) % 97 == 0
-                val n = rng.nextInt(-10, 11)
-                val base = when {
-                    mortar -> 18 + n / 2
-                    crack -> 26
-                    else -> 58 + n + if ((tx + ty) % 16 < 2) -8 else 0
+                val tx = (x + offsetX) % 64
+                val mortar = ty < 2 || ty > 61 || tx < 2 || tx > 61
+                val bevel = !mortar && (ty < 5 || tx < 5)
+                val shadeBevel = !mortar && (ty > 58 || tx > 58)
+                val runeBorder = !mortar && (
+                    ((ty == 10 || ty == 53) && tx in 10..53 && (tx % 6 < 4)) ||
+                        ((tx == 10 || tx == 53) && ty in 10..53 && (ty % 6 < 4))
+                    )
+                val crackA = ((x * 3 + y * 5 + (x xor y)) % 257) == 0
+                val crackB = ((x * 11 - y * 7 + (y and 31) * 3) % 383) == 0
+                val grain = rng.nextInt(-9, 10)
+                val mottle = (sin(x * 0.085) * cos(y * 0.075) * 14.0).toInt()
+                val moss = sin(x * 0.14 + y * 0.09) > 0.72 && !mortar
+
+                var base = when {
+                    mortar -> 16 + grain / 2
+                    crackA || crackB -> 22
+                    bevel -> 82 + grain + mottle / 2
+                    shadeBevel -> 42 + grain + mottle / 2
+                    runeBorder -> 76 + grain
+                    else -> 64 + grain + mottle
                 }
-                val r = (base + if (mortar) 4 else 8).coerceIn(8, 120)
-                val g = (base + 1).coerceIn(6, 110)
-                val b = (base + 7).coerceIn(10, 128)
+                base = base.coerceIn(10, 145)
+                // Deep bruised indigo-slate Lovecraftian stone palette with faint damp verdigris
+                val r = (base + if (mortar) 2 else if (moss) -8 else 4).coerceIn(8, 150)
+                val g = (base + if (moss) 12 else -1).coerceIn(8, 150)
+                val b = (base + if (mortar) 10 else if (moss) 8 else 18).coerceIn(12, 168)
                 pixels[rowBase + x] = Color.rgb(r, g, b)
             }
         }
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
-        return uploadPixelTexture(bmp, repeat = true)
+        return uploadTexture(bmp, repeat = true, mipmap = true)
     }
 
+    /**
+     * 128x128 aged ossuary chitin/bone with vertical flutes, hairline fissures, and ivory patina.
+     */
     private fun createBoneTexture(): Int {
-        val size = 32
+        val size = 128
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(size * size)
         val rng = Random(420)
         for (y in 0 until size) {
-            val band = if (y % 8 == 0) -24 else 0
+            val band = if (y % 24 in 0..1) -34 else if (y % 24 == 2) 14 else 0
             val rowBase = y * size
             for (x in 0 until size) {
-                val n = rng.nextInt(-14, 15)
-                val v = (204 + band + n).coerceIn(90, 240)
-                pixels[rowBase + x] = Color.rgb(v, (v * 0.90f).toInt(), (v * 0.78f).toInt())
+                val flute = (sin(x * 0.42) * 10.0).toInt()
+                val n = rng.nextInt(-11, 12)
+                val v = (206 + band + flute + n).coerceIn(88, 245)
+                pixels[rowBase + x] = Color.rgb(v, (v * 0.90f).toInt(), (v * 0.77f).toInt())
             }
         }
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
-        return uploadPixelTexture(bmp, repeat = true)
+        return uploadTexture(bmp, repeat = true, mipmap = true)
+    }
+
+    /**
+     * 64x64 smooth radial ground contact shadow texture (black alpha falloff).
+     */
+    private fun createShadowTexture(): Int {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val c = (size - 1) * 0.5f
+        for (y in 0 until size) {
+            val dy = (y - c) / c
+            val rowBase = y * size
+            for (x in 0 until size) {
+                val dx = (x - c) / c
+                val d = sqrt(dx * dx + dy * dy).coerceIn(0f, 1f)
+                val a = ((1f - d * d) * (1f - d * d) * 215f).toInt().coerceIn(0, 215)
+                pixels[rowBase + x] = Color.argb(a, 6, 4, 12)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return uploadTexture(bmp, repeat = false, mipmap = false)
+    }
+
+    /**
+     * 256x256 Non-Euclidean Lovecraftian summoning sigil for the arena stone floor.
+     */
+    private fun createSigilTexture(): Int {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val c = (size - 1) * 0.5f
+        for (y in 0 until size) {
+            val ny = (y - c) / c
+            val rowBase = y * size
+            for (x in 0 until size) {
+                val nx = (x - c) / c
+                val r = sqrt(nx * nx + ny * ny)
+                val ang = kotlin.math.atan2(ny.toDouble(), nx.toDouble()).toFloat()
+                if (r > 0.99f) {
+                    pixels[rowBase + x] = Color.TRANSPARENT
+                    continue
+                }
+                var intensity = 0f
+                // Concentric carved rings
+                val ringOuter = kotlin.math.abs(r - 0.92f) < 0.022f
+                val ringMid = kotlin.math.abs(r - 0.72f) < 0.016f
+                val ringInner = kotlin.math.abs(r - 0.42f) < 0.014f
+                val ringCore = kotlin.math.abs(r - 0.16f) < 0.014f
+                if (ringOuter) intensity = maxOf(intensity, 0.92f)
+                if (ringMid) intensity = maxOf(intensity, 0.78f)
+                if (ringInner) intensity = maxOf(intensity, 0.85f)
+                if (ringCore) intensity = maxOf(intensity, 0.75f)
+                // Elder glyph ticks between outer and mid rings
+                if (r in 0.76f..0.88f) {
+                    val spoke = kotlin.math.abs(sin(ang * 14f))
+                    if (spoke > 0.92f) intensity = maxOf(intensity, 0.72f)
+                }
+                // 7-pointed non-Euclidean star chords
+                for (k in 0 until 7) {
+                    val a1 = k * (2f * PI.toFloat() / 7f)
+                    val a2 = ((k + 3) % 7) * (2f * PI.toFloat() / 7f)
+                    val x1 = cos(a1) * 0.71f; val y1 = sin(a1) * 0.71f
+                    val x2 = cos(a2) * 0.71f; val y2 = sin(a2) * 0.71f
+                    val vx = x2 - x1; val vy = y2 - y1
+                    val lenSq = vx * vx + vy * vy
+                    val t = (((nx - x1) * vx + (ny - y1) * vy) / lenSq).coerceIn(0f, 1f)
+                    val px = x1 + vx * t; val py = y1 + vy * t
+                    val d = sqrt((nx - px) * (nx - px) + (ny - py) * (ny - py))
+                    if (d < 0.013f) intensity = maxOf(intensity, 0.84f)
+                }
+                // Soft inner glow
+                val fade = (1f - r).coerceIn(0f, 1f) * 0.14f
+                val lum = (intensity + fade).coerceIn(0f, 1f)
+                val alpha = (lum * 255f).toInt().coerceIn(0, 255)
+                pixels[rowBase + x] = Color.argb(alpha, 255, 255, 255)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return uploadTexture(bmp, repeat = false, mipmap = true)
     }
 
     private fun createWhiteTexture(): Int {
         val bmp = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         bmp.eraseColor(Color.WHITE)
-        return uploadPixelTexture(bmp, repeat = false)
+        return uploadTexture(bmp, repeat = false, mipmap = false)
     }
 
-    private fun uploadPixelTexture(bmp: Bitmap, repeat: Boolean): Int {
+    private fun uploadTexture(bmp: Bitmap, repeat: Boolean, mipmap: Boolean): Int {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         val id = ids[0]
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
         val wrap = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        if (mipmap) {
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        } else {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        }
         bmp.recycle()
         return id
     }

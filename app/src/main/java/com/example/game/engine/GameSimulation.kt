@@ -424,6 +424,8 @@ class GameSimulation(
         private set
     private var enemyBoltCursor = 0
     private var powerUpCursor = 0
+    private var powerUpPityAccum = 0f
+    val currentWave: Int get() = spawnDirector.currentWave
 
     // Meta-progression & Arena Events
     @Volatile private var metaLevels: Map<MetaUpgrade, Int> = emptyMap()
@@ -680,7 +682,7 @@ class GameSimulation(
         for (lb in laserBeams) lb.active = false
         tacticalSystem.reset()
 
-        spawnDirector.reset()
+        powerUpPityAccum = 0f
         input.clearHeldStates()
 
         playerPos.set(0f, GameConstants.PLAYER_EYE_HEIGHT, 6f)
@@ -803,6 +805,7 @@ class GameSimulation(
         activeDifficulty = selectedDifficulty
         activeCurses = if (activeMode == GameMode.DAILY) dailyCursesForToday() else selectedCurses
         rng = if (activeMode == GameMode.DAILY) Random(dailySeedForToday()) else Random(System.nanoTime().toInt() xor 2026)
+        spawnDirector.reset(rng)
         bossRushBreatherTimer = if (activeMode == GameMode.BOSS_RUSH) 1.0f else 0f
         bossRushCleared = 0
         swarmCurseAccum = 0f
@@ -3076,8 +3079,14 @@ class GameSimulation(
     }
 
     private fun maybeDropPowerUp(x: Float, y: Float, z: Float, chance: Float) {
-        if (rng.nextFloat() < chance) {
+        val comboBonus = if (comboCount >= 8) 0.08f else 0f
+        val effectiveChance = (chance + comboBonus + powerUpPityAccum).coerceAtMost(0.95f)
+        if (rng.nextFloat() < effectiveChance) {
+            powerUpPityAccum = 0f
             spawnPowerUp(x, y, z)
+        } else {
+            // Escalate pity smoothly on every missed drop so droughts never feel unfair
+            powerUpPityAccum = (powerUpPityAccum + chance * 0.45f).coerceAtMost(0.75f)
         }
     }
 
@@ -4125,13 +4134,29 @@ class GameSimulation(
         e.x = cos(a) * r
         e.z = sin(a) * r
         e.y = if (randomHeight) -6f + rng.nextFloat() * 19f else -7.5f - rng.nextFloat() * 3f
-        e.riseSpeed = 0.9f + rng.nextFloat() * 2.1f
+        e.riseSpeed = 0.75f + rng.nextFloat() * 2.15f
         e.driftPhase = rng.nextFloat() * 6.28f
-        e.scale = 0.08f + rng.nextFloat() * 0.09f
-        if (rng.nextFloat() < 0.35f) {
-            e.r = 1.0f; e.g = 0.22f; e.b = 0.12f
-        } else {
-            e.r = 1.0f; e.g = 0.48f; e.b = 0.10f
+        e.scale = 0.08f + rng.nextFloat() * 0.10f
+        val roll = rng.nextFloat()
+        when {
+            // Eldritch abyssal teal-cyan wisp
+            roll < 0.18f -> {
+                e.r = 0.18f; e.g = 0.86f; e.b = 0.92f
+                e.riseSpeed *= 0.78f
+            }
+            // Cosmic bruised-violet miasma spark
+            roll < 0.34f -> {
+                e.r = 0.68f; e.g = 0.28f; e.b = 0.96f
+                e.riseSpeed *= 0.82f
+            }
+            // Deep crimson-magma cinder
+            roll < 0.60f -> {
+                e.r = 1.0f; e.g = 0.22f; e.b = 0.14f
+            }
+            // Infernal amber ember
+            else -> {
+                e.r = 1.0f; e.g = 0.48f; e.b = 0.12f
+            }
         }
     }
 

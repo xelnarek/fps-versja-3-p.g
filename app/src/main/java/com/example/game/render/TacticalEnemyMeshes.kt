@@ -6,181 +6,189 @@ import kotlin.math.sin
 
 internal fun buildKamikazeMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Volatile jagged bomb-skull core
-    mb.box(0f, 0f, 0f, 0.88f, 0.88f, 0.88f)
-    mb.box(0f, 0f, 0f, 1.18f, 0.56f, 0.56f)
-    mb.box(0f, 0f, 0f, 0.56f, 1.18f, 0.56f)
-    mb.box(0f, 0f, 0f, 0.56f, 0.56f, 1.18f)
-    // Detonator top horns & protruding spikes
-    mb.box(0f, 0.72f, 0f, 0.24f, 0.42f, 0.24f)
-    mb.box(-0.58f, 0.34f, 0f, 0.34f, 0.22f, 0.22f)
-    mb.box(0.58f, 0.34f, 0f, 0.34f, 0.22f, 0.22f)
+    // Volatile jagged iron-bone mine skull core with radial detonator spikes
+    mb.frustum(0f, 0f, 0f, 0.56f, 0.44f, 0.72f, 8)
+    mb.frustum(0f, -0.45f, 0f, 0.16f, 0.56f, 0.24f, 8)
+    mb.frustum(0f, 0.45f, 0f, 0.44f, 0.14f, 0.24f, 8)
+    // Radial detonator horns
+    for (i in 0 until 6) {
+        val a = i * (2f * PI.toFloat() / 6f)
+        val dx = cos(a) * 0.58f
+        val dz = sin(a) * 0.58f
+        mb.rotatedBox(dx, 0.08f, dz, 0.36f, 0.14f, 0.14f, 0f, -Math.toDegrees(a.toDouble()).toFloat(), 16f)
+    }
+    mb.taperedBox(0f, 0.74f, 0f, 0.22f, 0.22f, 0.05f, 0.05f, 0.42f)
     return mb.build()
 }
 
 internal fun buildKnightBodyMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Heavy armored obsidian knight torso + greaves + horned helm
-    mb.box(0f, 0.05f, 0f, 1.15f, 1.38f, 0.92f)
-    mb.box(-0.34f, -0.82f, 0f, 0.38f, 0.58f, 0.44f)
-    mb.box(0.34f, -0.82f, 0f, 0.38f, 0.58f, 0.44f)
-    // Shoulder pauldrons
-    mb.box(-0.76f, 0.46f, 0f, 0.44f, 0.54f, 0.68f)
-    mb.box(0.76f, 0.46f, 0f, 0.44f, 0.54f, 0.68f)
-    // Great helm + crest horns
-    mb.box(0f, 0.94f, 0.04f, 0.64f, 0.62f, 0.66f)
-    mb.box(-0.34f, 1.34f, 0f, 0.16f, 0.42f, 0.20f)
-    mb.box(0.34f, 1.34f, 0f, 0.16f, 0.42f, 0.20f)
-    // Back crystal cradle bracket (-Z)
-    mb.box(0f, 0.34f, -0.58f, 0.48f, 0.48f, 0.24f)
+    // Towering cathedral-plate obsidian knight torso + greaves + horned great helm
+    mb.taperedBox(0f, 0.12f, 0f, 0.96f, 0.80f, 1.24f, 0.98f, 1.42f)
+    mb.taperedBox(-0.34f, -0.82f, 0f, 0.40f, 0.46f, 0.32f, 0.38f, 0.62f)
+    mb.taperedBox(0.34f, -0.82f, 0f, 0.40f, 0.46f, 0.32f, 0.38f, 0.62f)
+    // Layered angled shoulder pauldrons
+    mb.rotatedBox(-0.80f, 0.50f, 0f, 0.52f, 0.58f, 0.72f, 0f, 0f, 18f)
+    mb.rotatedBox(0.80f, 0.50f, 0f, 0.52f, 0.58f, 0.72f, 0f, 0f, -18f)
+    // Tapered horned great-helm & swept crest
+    mb.taperedBox(0f, 1.00f, 0.04f, 0.66f, 0.68f, 0.50f, 0.52f, 0.68f)
+    mb.rotatedBox(-0.36f, 1.46f, -0.04f, 0.16f, 0.58f, 0.18f, -18f, 0f, 24f)
+    mb.rotatedBox(0.36f, 1.46f, -0.04f, 0.16f, 0.58f, 0.18f, -18f, 0f, -24f)
+    // Back weak-point crystal cradle (-Z)
+    mb.taperedBox(0f, 0.34f, -0.58f, 0.54f, 0.24f, 0.40f, 0.18f, 0.50f)
     return mb.build()
 }
 
 internal fun buildKnightShieldMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Towering front shield slab (+Z) so frontal immunity is immediately legible
-    mb.box(0f, 0.02f, 0.68f, 1.48f, 1.78f, 0.22f)
-    // Horizontal & vertical steel ribs
-    mb.box(0f, 0.10f, 0.80f, 1.56f, 0.22f, 0.12f)
-    mb.box(0f, 0.02f, 0.80f, 0.24f, 1.84f, 0.12f)
-    // Top crenellated shield horns
-    mb.box(-0.56f, 0.98f, 0.68f, 0.28f, 0.26f, 0.22f)
-    mb.box(0.56f, 0.98f, 0.68f, 0.28f, 0.26f, 0.22f)
+    // Beveled gothic tower kite shield (+Z) with boss emblem & horned crown
+    mb.taperedBox(0f, 0.06f, 0.68f, 1.12f, 0.22f, 1.56f, 0.24f, 1.80f)
+    mb.rotatedBox(0f, 0.12f, 0.80f, 1.56f, 0.18f, 0.12f, 0f, 0f, 0f)
+    mb.rotatedBox(0f, 0.02f, 0.80f, 0.22f, 1.84f, 0.12f, 0f, 0f, 0f)
+    mb.rotatedBox(0f, 0.12f, 0.86f, 0.36f, 0.36f, 0.14f, 0f, 0f, 45f)
+    mb.taperedBox(-0.58f, 1.08f, 0.68f, 0.30f, 0.22f, 0.08f, 0.10f, 0.36f)
+    mb.taperedBox(0.58f, 1.08f, 0.68f, 0.30f, 0.22f, 0.08f, 0.10f, 0.36f)
     return mb.build()
 }
 
 internal fun buildLeaperMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Low crouched predator torso + snapped jaw forward (+Z)
-    mb.box(0f, 0f, 0f, 0.86f, 0.52f, 1.12f)
-    mb.box(0f, 0.16f, 0.64f, 0.58f, 0.42f, 0.52f)
-    // Swept dorsal shadow blades
-    mb.box(-0.36f, 0.34f, -0.34f, 0.16f, 0.48f, 0.52f)
-    mb.box(0.36f, 0.34f, -0.34f, 0.16f, 0.48f, 0.52f)
-    // Four splayed stalker limbs
-    mb.box(-0.62f, -0.26f, 0.38f, 0.28f, 0.44f, 0.28f)
-    mb.box(0.62f, -0.26f, 0.38f, 0.28f, 0.44f, 0.28f)
-    mb.box(-0.64f, -0.26f, -0.38f, 0.28f, 0.44f, 0.30f)
-    mb.box(0.64f, -0.26f, -0.38f, 0.28f, 0.44f, 0.30f)
+    // Predatory hunched void hound-stalker with swept dorsal blades & snapped jaws (+Z)
+    mb.taperedBox(0f, 0.04f, -0.02f, 0.88f, 1.18f, 0.66f, 0.96f, 0.54f)
+    mb.taperedBox(0f, 0.18f, 0.68f, 0.54f, 0.54f, 0.34f, 0.38f, 0.42f)
+    // Lower jaw fangs
+    mb.rotatedBox(0f, -0.04f, 0.78f, 0.38f, 0.14f, 0.42f, 14f, 0f, 0f)
+    // Swept dorsal shadow scythe-blades
+    mb.rotatedBox(-0.34f, 0.42f, -0.26f, 0.14f, 0.62f, 0.48f, -24f, 12f, 14f)
+    mb.rotatedBox(0.34f, 0.42f, -0.26f, 0.14f, 0.62f, 0.48f, -24f, -12f, -14f)
+    // Four angled crouching stalker legs
+    mb.rotatedBox(-0.62f, -0.24f, 0.38f, 0.24f, 0.52f, 0.24f, 18f, 0f, 16f)
+    mb.rotatedBox(0.62f, -0.24f, 0.38f, 0.24f, 0.52f, 0.24f, 18f, 0f, -16f)
+    mb.rotatedBox(-0.64f, -0.26f, -0.40f, 0.26f, 0.56f, 0.26f, -22f, 0f, 18f)
+    mb.rotatedBox(0.64f, -0.26f, -0.40f, 0.26f, 0.56f, 0.26f, -22f, 0f, -18f)
     return mb.build()
 }
 
 internal fun buildNecroMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Floating tattered acolyte shroud + tall mitered hood + ritual staff (+X)
-    mb.box(0f, -0.42f, 0f, 0.84f, 1.56f, 0.84f)
-    mb.box(0f, 0.52f, 0f, 0.68f, 0.62f, 0.68f)
+    // Sweeping tattered acolyte shroud + tall crowned miter hood + crooked ritual ward staff
+    mb.frustum(0f, -0.48f, 0f, 0.76f, 0.42f, 1.65f, 7)
+    mb.taperedBox(0f, 0.52f, 0f, 0.78f, 0.72f, 0.56f, 0.56f, 0.64f)
+    // Shoulder mantle spikes
+    mb.rotatedBox(-0.52f, 0.68f, 0f, 0.36f, 0.24f, 0.48f, 0f, 0f, 24f)
+    mb.rotatedBox(0.52f, 0.68f, 0f, 0.36f, 0.24f, 0.48f, 0f, 0f, -24f)
     // Tall pointed necromancer crown hood
-    mb.box(0f, 1.06f, -0.04f, 0.42f, 0.58f, 0.46f)
-    mb.box(-0.28f, 1.24f, 0f, 0.14f, 0.42f, 0.14f)
-    mb.box(0.28f, 1.24f, 0f, 0.14f, 0.42f, 0.14f)
-    // Outstretched arms & ritual ward staff
-    mb.box(-0.58f, 0.14f, 0.24f, 0.24f, 0.22f, 0.52f)
-    mb.box(0.64f, 0.12f, 0.26f, 0.14f, 1.75f, 0.14f)
-    mb.box(0.64f, 1.08f, 0.26f, 0.34f, 0.34f, 0.34f)
+    mb.taperedBox(0f, 1.12f, -0.05f, 0.48f, 0.50f, 0.10f, 0.14f, 0.72f, topShiftZ = -0.14f)
+    mb.rotatedBox(-0.30f, 1.28f, 0f, 0.12f, 0.50f, 0.12f, -12f, 0f, 22f)
+    mb.rotatedBox(0.30f, 1.28f, 0f, 0.12f, 0.50f, 0.12f, -12f, 0f, -22f)
+    // Outstretched ritual arm & crooked ward staff
+    mb.rotatedBox(-0.58f, 0.16f, 0.26f, 0.22f, 0.20f, 0.56f, -14f, 18f, 0f)
+    mb.frustum(0.66f, 0.16f, 0.28f, 0.06f, 0.075f, 1.95f, 5)
+    mb.rotatedBox(0.66f, 1.20f, 0.32f, 0.38f, 0.34f, 0.38f, 18f, 45f, 12f)
     return mb.build()
 }
 
 internal fun buildBossBodyMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Towering boss monolith torso + horned mask + dual wing-spires
-    mb.box(0f, 0.15f, 0f, 2.05f, 2.35f, 1.75f)
-    mb.box(0f, 1.58f, 0.12f, 1.12f, 0.92f, 1.12f)
-    // Crown horns
-    mb.box(-0.62f, 2.28f, 0.08f, 0.28f, 0.84f, 0.28f)
-    mb.box(0.62f, 2.28f, 0.08f, 0.28f, 0.84f, 0.28f)
-    mb.box(0f, 2.38f, -0.10f, 0.30f, 0.94f, 0.32f)
-    // Armored wing-pauldrons
-    mb.box(-1.55f, 0.72f, -0.22f, 0.95f, 1.55f, 0.65f)
-    mb.box(1.55f, 0.72f, -0.22f, 0.95f, 1.55f, 0.65f)
-    // Lower floating tail-tusk cluster
-    mb.box(0f, -1.32f, 0f, 1.18f, 0.82f, 1.05f)
-    mb.box(0f, -1.96f, 0f, 0.56f, 0.68f, 0.56f)
+    // Towering Lovecraftian Cathedral-Titan torso + horned mask + massive swept wings
+    mb.taperedBox(0f, 0.22f, 0f, 1.65f, 1.38f, 2.35f, 1.92f, 2.45f)
+    mb.taperedBox(0f, 1.68f, 0.14f, 1.18f, 1.16f, 0.86f, 0.88f, 1.02f)
+    // Swept cathedral crown horns
+    mb.rotatedBox(-0.66f, 2.42f, 0.04f, 0.28f, 1.08f, 0.28f, -18f, 0f, 26f)
+    mb.rotatedBox(0.66f, 2.42f, 0.04f, 0.28f, 1.08f, 0.28f, -18f, 0f, -26f)
+    mb.taperedBox(0f, 2.52f, -0.14f, 0.34f, 0.36f, 0.08f, 0.10f, 1.18f)
+    // Layered armored swept wings (left & right)
+    mb.rotatedBox(-1.68f, 0.88f, -0.26f, 1.25f, 1.85f, 0.56f, -14f, 16f, 24f)
+    mb.rotatedBox(1.68f, 0.88f, -0.26f, 1.25f, 1.85f, 0.56f, -14f, -16f, -24f)
+    mb.rotatedBox(-2.62f, 1.38f, -0.52f, 0.92f, 1.35f, 0.32f, -18f, 26f, 36f)
+    mb.rotatedBox(2.62f, 1.38f, -0.52f, 0.92f, 1.35f, 0.32f, -18f, -26f, -36f)
+    // Floating tapering lower tail-obelisk cluster
+    mb.frustum(0f, -1.35f, 0f, 0.52f, 0.96f, 1.05f, 6)
+    mb.frustum(0f, -2.25f, 0f, 0.08f, 0.44f, 1.05f, 6)
     return mb.build()
 }
 
 internal fun buildBossCrownMesh(): GlMesh {
     val mb = MeshBuilder()
-    val segs = 8
-    val radius = 1.95f
+    val segs = 10
+    val radius = 2.15f
     for (i in 0 until segs) {
         val a = (i.toFloat() / segs) * (2f * PI.toFloat())
         val sx = cos(a) * radius
         val sz = sin(a) * radius
-        mb.box(sx, 0f, sz, 0.34f, 0.78f, 0.34f)
+        val deg = -Math.toDegrees(a.toDouble()).toFloat()
+        mb.rotatedBox(sx, 0.08f * (i % 2), sz, 0.30f, if (i % 2 == 0) 1.05f else 0.72f, 0.30f, 0f, deg, 14f)
     }
     return mb.build()
 }
 
 internal fun buildGolemBodyMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Massive runic monolith torso with shoulder pylons and heavy pillar legs
-    mb.box(0f, 0.25f, 0f, 1.85f, 1.95f, 1.42f)
-    mb.box(-0.56f, -1.05f, 0f, 0.58f, 0.92f, 0.64f)
-    mb.box(0.56f, -1.05f, 0f, 0.58f, 0.92f, 0.64f)
-    // Heavy runic shoulder bastions
-    mb.box(-1.26f, 0.85f, 0f, 0.76f, 0.95f, 0.96f)
-    mb.box(1.26f, 0.85f, 0f, 0.76f, 0.95f, 0.96f)
-    // Massive stone gauntlet fists
-    mb.box(-1.38f, -0.22f, 0.38f, 0.62f, 1.05f, 0.68f)
-    mb.box(1.38f, -0.22f, 0.38f, 0.62f, 1.05f, 0.68f)
-    // Sunken rune head slab
-    mb.box(0f, 1.48f, 0.14f, 0.82f, 0.62f, 0.78f)
-    mb.box(-0.42f, 1.82f, 0.08f, 0.22f, 0.36f, 0.22f)
-    mb.box(0.42f, 1.82f, 0.08f, 0.22f, 0.36f, 0.22f)
+    // Massive trapezoidal runic basalt monolith + pillar legs + heavy gauntlets
+    mb.taperedBox(0f, 0.30f, 0f, 1.56f, 1.24f, 2.08f, 1.56f, 2.05f)
+    mb.frustum(-0.58f, -1.05f, 0f, 0.42f, 0.34f, 0.98f, 6)
+    mb.frustum(0.58f, -1.05f, 0f, 0.42f, 0.34f, 0.98f, 6)
+    // Angled carved shoulder bastions
+    mb.rotatedBox(-1.32f, 0.92f, 0f, 0.84f, 1.05f, 1.02f, 0f, 0f, 14f)
+    mb.rotatedBox(1.32f, 0.92f, 0f, 0.84f, 1.05f, 1.02f, 0f, 0f, -14f)
+    // Massive tapered stone gauntlets
+    mb.taperedBox(-1.42f, -0.22f, 0.40f, 0.72f, 0.78f, 0.50f, 0.56f, 1.12f)
+    mb.taperedBox(1.42f, -0.22f, 0.40f, 0.72f, 0.78f, 0.50f, 0.56f, 1.12f)
+    // Sunken rune head slab + stone horns
+    mb.taperedBox(0f, 1.54f, 0.14f, 0.86f, 0.82f, 0.64f, 0.62f, 0.66f)
+    mb.rotatedBox(-0.44f, 1.92f, 0.08f, 0.22f, 0.46f, 0.22f, -14f, 0f, 16f)
+    mb.rotatedBox(0.44f, 1.92f, 0.08f, 0.22f, 0.46f, 0.22f, -14f, 0f, -16f)
     return mb.build()
 }
 
 internal fun buildGolemSlabMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Orbiting carved stone shield slabs with central glowing rune strip
-    mb.box(0f, 0f, 0f, 0.88f, 1.42f, 0.26f)
-    mb.box(0f, 0.82f, 0f, 0.48f, 0.26f, 0.22f)
-    mb.box(0f, -0.82f, 0f, 0.48f, 0.26f, 0.22f)
+    // Tapered carved obsidian shield slab with pointed monolith ends
+    mb.taperedBox(0f, 0f, 0f, 0.72f, 0.24f, 0.94f, 0.28f, 1.48f)
+    mb.taperedBox(0f, 0.92f, 0f, 0.56f, 0.22f, 0.12f, 0.10f, 0.36f)
+    mb.taperedBox(0f, -0.92f, 0f, 0.12f, 0.10f, 0.56f, 0.22f, 0.36f)
     return mb.build()
 }
 
 internal fun buildArchonMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Sleek hovering crystalline seraph-archon torso & swept prism wings
-    mb.box(0f, 0.05f, 0f, 0.74f, 1.45f, 0.68f)
-    mb.box(0f, 1.02f, 0.04f, 0.56f, 0.58f, 0.58f)
-    // Tall angled focus crest
-    mb.box(0f, 1.56f, -0.06f, 0.22f, 0.64f, 0.32f)
-    // Swept angular twin wings (left & right)
-    mb.box(-1.05f, 0.48f, -0.22f, 1.15f, 0.28f, 0.18f)
-    mb.box(-1.72f, 0.82f, -0.34f, 0.78f, 0.22f, 0.16f)
-    mb.box(-0.96f, 0.08f, -0.24f, 0.88f, 0.20f, 0.16f)
-    mb.box(1.05f, 0.48f, -0.22f, 1.15f, 0.28f, 0.18f)
-    mb.box(1.72f, 0.82f, -0.34f, 0.78f, 0.22f, 0.16f)
-    mb.box(0.96f, 0.08f, -0.24f, 0.88f, 0.20f, 0.16f)
+    // Sleek hovering eldritch seraph-archon torso & sweeping layered prism wings
+    mb.taperedBox(0f, 0.05f, 0f, 0.52f, 0.48f, 0.86f, 0.76f, 1.52f)
+    mb.taperedBox(0f, 1.06f, 0.04f, 0.60f, 0.60f, 0.42f, 0.46f, 0.62f)
+    mb.taperedBox(0f, 1.66f, -0.06f, 0.28f, 0.34f, 0.06f, 0.12f, 0.72f)
+    // Swept multi-blade seraph wings
+    mb.rotatedBox(-1.12f, 0.52f, -0.22f, 1.28f, 0.26f, 0.16f, -10f, 16f, 20f)
+    mb.rotatedBox(-1.86f, 0.94f, -0.38f, 0.92f, 0.20f, 0.14f, -14f, 22f, 34f)
+    mb.rotatedBox(-1.02f, 0.06f, -0.26f, 0.98f, 0.18f, 0.14f, -8f, 16f, 8f)
+    mb.rotatedBox(1.12f, 0.52f, -0.22f, 1.28f, 0.26f, 0.16f, -10f, -16f, -20f)
+    mb.rotatedBox(1.86f, 0.94f, -0.38f, 0.92f, 0.20f, 0.14f, -14f, -22f, -34f)
+    mb.rotatedBox(1.02f, 0.06f, -0.26f, 0.98f, 0.18f, 0.14f, -8f, -16f, -8f)
     // Forward twin emitter prongs framing the eye core (+Z)
-    mb.box(-0.32f, 0.22f, 0.64f, 0.14f, 0.14f, 0.76f)
-    mb.box(0.32f, 0.22f, 0.64f, 0.14f, 0.14f, 0.76f)
+    mb.rotatedBox(-0.32f, 0.22f, 0.66f, 0.12f, 0.12f, 0.86f, 0f, -8f, 0f)
+    mb.rotatedBox(0.32f, 0.22f, 0.66f, 0.12f, 0.12f, 0.86f, 0f, 8f, 0f)
     return mb.build()
 }
 
 internal fun buildGrenadeLauncherMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Chunky infernal rotary drum cannon pointing along -Z
-    mb.box(0f, 0f, 0.20f, 0.22f, 0.24f, 0.48f) // receiver
-    mb.box(0f, 0.02f, -0.06f, 0.34f, 0.34f, 0.28f) // rotary drum chamber
-    mb.box(0f, 0.04f, -0.44f, 0.18f, 0.18f, 0.54f) // heavy barrel
-    mb.box(0f, 0.04f, -0.72f, 0.24f, 0.24f, 0.10f) // flared muzzle ring
-    // Top iron sight rail & side glowing heat fins
-    mb.box(0f, 0.20f, -0.18f, 0.06f, 0.08f, 0.58f)
-    mb.box(-0.18f, 0.02f, -0.38f, 0.06f, 0.10f, 0.36f)
-    mb.box(0.18f, 0.02f, -0.38f, 0.06f, 0.10f, 0.36f)
+    // Chunky beveled Abyssal Mortar rotary drum cannon pointing along -Z
+    mb.taperedBox(0f, -0.01f, 0.22f, 0.23f, 0.52f, 0.19f, 0.48f, 0.25f) // receiver
+    mb.rotatedBox(0f, 0.02f, -0.06f, 0.34f, 0.34f, 0.28f, 90f, 0f, 0f) // rotary drum chamber
+    mb.rotatedBox(0f, 0.04f, -0.44f, 0.19f, 0.19f, 0.58f, 0f, 0f, 45f) // octagonal heavy barrel
+    mb.rotatedBox(0f, 0.04f, -0.74f, 0.26f, 0.26f, 0.11f, 0f, 0f, 45f) // flared muzzle brake
+    // Top iron sight rail & side heat cooling fins
+    mb.box(0f, 0.22f, -0.18f, 0.06f, 0.08f, 0.62f)
+    mb.rotatedBox(-0.19f, 0.03f, -0.36f, 0.06f, 0.11f, 0.40f, 0f, 0f, 15f)
+    mb.rotatedBox(0.19f, 0.03f, -0.36f, 0.06f, 0.11f, 0.40f, 0f, 0f, -15f)
     return mb.build()
 }
 
 internal fun buildGrenadeMesh(): GlMesh {
     val mb = MeshBuilder()
-    // Faceted infernal cluster orb with protruding detonation ribs
-    mb.box(0f, 0f, 0f, 0.44f, 0.44f, 0.44f)
-    mb.box(0f, 0f, 0f, 0.58f, 0.22f, 0.22f)
-    mb.box(0f, 0f, 0f, 0.22f, 0.58f, 0.22f)
-    mb.box(0f, 0f, 0f, 0.22f, 0.22f, 0.58f)
+    // Faceted infernal cluster orb with protruding diagonal detonation fins
+    mb.frustum(0f, 0f, 0f, 0.28f, 0.20f, 0.36f, 8)
+    mb.rotatedBox(0f, 0f, 0f, 0.62f, 0.16f, 0.16f, 0f, 0f, 45f)
+    mb.rotatedBox(0f, 0f, 0f, 0.16f, 0.62f, 0.16f, 0f, 45f, 0f)
+    mb.rotatedBox(0f, 0f, 0f, 0.16f, 0.16f, 0.62f, 45f, 0f, 0f)
     return mb.build()
 }
-

@@ -64,6 +64,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
     val archons = Array(GameConstants.MAX_ARCHONS) { ArchonEntity() }
     val bosses = Array(GameConstants.MAX_BOSSES) { ArenaBossEntity() }
 
+    private var lastAffix: ElementalAffix = ElementalAffix.NONE
+    private var lastAffixStreak: Int = 0
+
     fun reset() {
         for (k in kamikazes) k.active = false
         for (kn in knights) kn.active = false
@@ -72,18 +75,40 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         for (gl in golems) gl.active = false
         for (ar in archons) ar.active = false
         for (b in bosses) b.active = false
+        lastAffix = ElementalAffix.NONE
+        lastAffixStreak = 0
     }
 
     private fun rollAffix(): ElementalAffix {
         val wave = host.currentWave
-        val baseChance = if (wave < 2) 0f else (0.18f + (wave - 2) * 0.08f).coerceAtMost(0.56f)
-        val chance = (baseChance + host.eliteAffixBonus).coerceAtMost(0.90f)
+        val baseChance = if (wave < 2) 0f else (0.18f + (wave - 2) * 0.08f).coerceAtMost(0.58f)
+        val chance = (baseChance + host.eliteAffixBonus).coerceAtMost(0.92f)
         if (chance <= 0f || host.rng.nextFloat() > chance) return ElementalAffix.NONE
-        return when (host.rng.nextInt(3)) {
+        var picked = when (host.rng.nextInt(3)) {
             0 -> ElementalAffix.FIRE
             1 -> ElementalAffix.FROST
             else -> ElementalAffix.PHANTOM
         }
+        // Prevent monotonous elemental streaks (never 3 identical affixes back-to-back)
+        if (picked == lastAffix && lastAffixStreak >= 2) {
+            picked = when (picked) {
+                ElementalAffix.FIRE -> if (host.rng.nextBoolean()) ElementalAffix.FROST else ElementalAffix.PHANTOM
+                ElementalAffix.FROST -> if (host.rng.nextBoolean()) ElementalAffix.FIRE else ElementalAffix.PHANTOM
+                else -> if (host.rng.nextBoolean()) ElementalAffix.FIRE else ElementalAffix.FROST
+            }
+            lastAffixStreak = 1
+        } else if (picked == lastAffix) {
+            lastAffixStreak++
+        } else {
+            lastAffixStreak = 1
+        }
+        lastAffix = picked
+        return picked
+    }
+
+    private fun emitAffixSpawnSign(x: Float, y: Float, z: Float, affix: ElementalAffix) {
+        if (affix == ElementalAffix.NONE) return
+        host.spawnBurst(x, y, z, 8, affix.r, affix.g, affix.b, 5.2f)
     }
 
     private fun triggerAffixDeath(x: Float, y: Float, z: Float, affix: ElementalAffix) {
@@ -157,6 +182,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         k.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
         k.aiDodgeCooldown = 0f
         host.spawnTelegraph(x, z, 1.0f, 0.32f, 0.08f)
+        emitAffixSpawnSign(x, 1.2f, z, k.affix)
     }
 
     fun spawnKnight(x: Float, z: Float) {
@@ -179,6 +205,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         kn.aiDodgeCooldown = 0f
         updateKnightCrystal(kn)
         host.spawnTelegraph(x, z, 0.32f, 0.85f, 1.0f)
+        emitAffixSpawnSign(x, 1.6f, z, kn.affix)
     }
 
     fun spawnLeaper(x: Float, z: Float) {
@@ -200,6 +227,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         lp.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
         lp.aiDodgeCooldown = 0.6f
         host.spawnTelegraph(x, z, 0.72f, 0.22f, 1.0f)
+        emitAffixSpawnSign(x, 1.1f, z, lp.affix)
     }
 
     fun spawnNecro(x: Float, z: Float, angle: Float) {
@@ -221,6 +249,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         nc.affix = rollAffix()
         nc.aiDodgeCooldown = 0f
         host.spawnTelegraph(x, z, 0.55f, 0.16f, 0.98f)
+        emitAffixSpawnSign(x, 2.7f, z, nc.affix)
     }
 
     fun spawnGolem(x: Float, z: Float) {
@@ -243,6 +272,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         gl.aiDodgeCooldown = 0f
         gl.coreWorld.set(x, 1.95f, z)
         host.spawnTelegraph(x, z, 1.0f, 0.62f, 0.16f)
+        emitAffixSpawnSign(x, 2.1f, z, gl.affix)
     }
 
     fun spawnArchon(x: Float, z: Float, angle: Float) {
@@ -266,6 +296,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         ar.strafeDir = if (host.rng.nextBoolean()) 1f else -1f
         ar.aiDodgeCooldown = 0.8f
         host.spawnTelegraph(x, z, 1.0f, 0.22f, 0.76f)
+        emitAffixSpawnSign(x, 3.1f, z, ar.affix)
     }
 
     fun spawnBoss(x: Float, z: Float, angle: Float, archetype: BossArchetype) {

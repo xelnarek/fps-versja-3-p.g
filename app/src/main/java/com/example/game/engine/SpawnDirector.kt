@@ -1,8 +1,11 @@
 package com.example.game.engine
 
+import kotlin.random.Random
+
 /**
- * Deterministic escalating timeline introducing all tactical enemy archetypes
+ * Smart escalating timeline introducing all tactical enemy archetypes
  * and cyclical multi-phase Arena Bosses every 3 waves (Wave 3, 6, 9, 12...).
+ * Supports deterministic seeding in DAILY mode and fresh flanking variance in standard runs.
  */
 class SpawnDirector {
     data class SpawnEvent(
@@ -55,15 +58,29 @@ class SpawnDirector {
     private var endlessCycle = 0
     private var nextEndlessTime = 126.0f
     private var bossOrdinal = 0
+    private var lastEndlessPattern = -1
+    private var pendingEndlessPattern = 0
+    private var runRng: Random = Random(2026)
     var currentWave: Int = 1
         private set
 
-    fun reset() {
+    fun reset(seedRng: Random = Random(2026)) {
         nextEventIndex = 0
         endlessCycle = 0
         nextEndlessTime = 126.0f
         bossOrdinal = 0
+        lastEndlessPattern = -1
+        pendingEndlessPattern = 0
+        runRng = seedRng
         currentWave = 1
+    }
+
+    private fun pickNextEndlessPattern(): Int {
+        var next = runRng.nextInt(5)
+        if (next == lastEndlessPattern) {
+            next = (next + 1 + runRng.nextInt(4)) % 5
+        }
+        return next
     }
 
     fun nextBossArchetype(): BossArchetype {
@@ -83,20 +100,28 @@ class SpawnDirector {
             val ev = timeline[nextEventIndex]
             nextEventIndex++
             currentWave = 1 + ((nextEventIndex - 1) / 4)
-            onSpawn(ev.kind, ev.angleRad, ev.distance, ev.count)
+            // Keep opening squid centered for clean orientation; flank later spawns subtly
+            val isOpening = nextEventIndex == 1 || ev.kind == EnemyKind.ARENA_BOSS
+            val angleOffset = if (isOpening) 0f else (runRng.nextFloat() - 0.5f) * 0.84f
+            val distOffset = if (isOpening) 0f else (runRng.nextFloat() - 0.5f) * 1.4f
+            onSpawn(ev.kind, ev.angleRad + angleOffset, (ev.distance + distOffset).coerceIn(13.5f, 19.6f), ev.count)
         }
 
         // Repeating endless wave escalation after ~2 minutes (with Cyclical Boss every 3 waves)
         if (nextEventIndex >= timeline.size && elapsedSec >= nextEndlessTime) {
             val cycle = endlessCycle++
             currentWave = 7 + cycle
-            val baseAngle = (cycle * 1.618f) % 6.28318f
+            val baseAngle = ((cycle * 1.618f) + (runRng.nextFloat() - 0.5f) * 1.2f) % 6.28318f
 
             if (currentWave % 3 == 0) {
                 onSpawn(EnemyKind.ARENA_BOSS, baseAngle, 15.5f, 1)
             }
 
-            when (cycle % 5) {
+            val pattern = pendingEndlessPattern
+            lastEndlessPattern = pattern
+            pendingEndlessPattern = pickNextEndlessPattern()
+
+            when (pattern) {
                 0 -> {
                     onSpawn(EnemyKind.NECRO_PRIEST, baseAngle, 15.0f, 2)
                     onSpawn(EnemyKind.RUNIC_GOLEM, baseAngle + 1.4f, 16.5f, 1)
@@ -119,7 +144,8 @@ class SpawnDirector {
                     onSpawn(EnemyKind.KAMIKAZE, baseAngle - 1.5f, 18.0f, 3)
                 }
             }
-            val spacing = (9.2f - cycle * 0.22f).coerceAtLeast(4.5f)
+            val jitter = (runRng.nextFloat() - 0.5f) * 0.9f
+            val spacing = (9.2f - cycle * 0.22f + jitter).coerceAtLeast(4.5f)
             nextEndlessTime = elapsedSec + spacing
         }
     }
@@ -152,12 +178,12 @@ class SpawnDirector {
                 if (upcomingWave % 3 == 0) {
                     return "NADCHODZI BOSS: ${nextBossArchetype().displayName}"
                 }
-                return when (endlessCycle % 5) {
-                    0 -> "NADCHODZI: GOLEM I KAPŁANI"
-                    1 -> "NADCHODZI: ARCHONCI I RYCERZE"
+                return when (pendingEndlessPattern) {
+                    0 -> "NADCHODZI: RYTUAŁ NEKROMANTÓW"
+                    1 -> "NADCHODZI: OBLĘŻENIE RYCERZY"
                     2 -> "NADCHODZI: PRADAWNE OKO"
                     3 -> if (endlessCycle >= 4) "NADCHODZI: GIGAPED" else "NADCHODZI: STONOGA"
-                    else -> "NADCHODZI: FALA $upcomingWave"
+                    else -> "NADCHODZI: GNIEW ARCHONTÓW"
                 }
             }
         }

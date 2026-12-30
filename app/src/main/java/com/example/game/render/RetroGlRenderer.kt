@@ -30,7 +30,7 @@ class RetroGlRenderer(
         private const val RETRO_W = 480
         private const val RETRO_H = 270
         private const val MAX_LIGHTS = 28
-        private const val FOG_DENSITY = 0.052f
+        private const val FOG_DENSITY = 0.041f
     }
 
     private var surfaceWidth = RETRO_W
@@ -57,6 +57,10 @@ class RetroGlRenderer(
     private var uEmissive = 0
     private var uCamPos = 0
     private var uFogDensity = 0
+    private var uFogColor = 0
+    private var uRimColor = 0
+    private var uSpecStrength = 0
+    private var uWorldTime = 0
     private var uTex = 0
     private var uLightCount = 0
     private var uLightPosRange = 0
@@ -91,11 +95,22 @@ class RetroGlRenderer(
     private val slotRgb = FloatArray(3)
     private val eventRgb = FloatArray(3)
 
+    // Smooth viewmodel sway state
+    private var prevCamYaw = 0f
+    private var swayX = 0f
+    private var swayY = 0f
+    private var moodFogR = 0.022f
+    private var moodFogG = 0.018f
+    private var moodFogB = 0.044f
+    private var moodRimR = 0.24f
+    private var moodRimG = 0.36f
+    private var moodRimB = 0.56f
+
     private fun initGl(forceRecreate: Boolean = false) {
         if (forceRecreate) {
             release()
         }
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClearColor(0.022f, 0.018f, 0.044f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
@@ -108,6 +123,10 @@ class RetroGlRenderer(
             uEmissive = GLES30.glGetUniformLocation(worldProgram, "uEmissive")
             uCamPos = GLES30.glGetUniformLocation(worldProgram, "uCamPos")
             uFogDensity = GLES30.glGetUniformLocation(worldProgram, "uFogDensity")
+            uFogColor = GLES30.glGetUniformLocation(worldProgram, "uFogColor")
+            uRimColor = GLES30.glGetUniformLocation(worldProgram, "uRimColor")
+            uSpecStrength = GLES30.glGetUniformLocation(worldProgram, "uSpecStrength")
+            uWorldTime = GLES30.glGetUniformLocation(worldProgram, "uWorldTime")
             uTex = GLES30.glGetUniformLocation(worldProgram, "uTex")
             uLightCount = GLES30.glGetUniformLocation(worldProgram, "uLightCount")
             uLightPosRange = GLES30.glGetUniformLocation(worldProgram, "uLightPosRange")
@@ -166,17 +185,61 @@ class RetroGlRenderer(
         val a = assets ?: return
         ensureSceneFbo()
 
+        // Update dynamic Lovecraftian atmosphere mood (bruised indigo -> blood crimson -> astral cyan)
+        val dtMood = rawDt.coerceIn(0f, 0.08f)
+        val lerpRate = (dtMood * 2.5f).coerceIn(0f, 1f)
+        var anyBossEnragedMood = false
+        for (b in simulation.bosses) {
+            if (b.active && b.phase >= 2) { anyBossEnragedMood = true; break }
+        }
+        if (!anyBossEnragedMood) {
+            for (ab in simulation.abominations) {
+                if (ab.active && ab.enraged) { anyBossEnragedMood = true; break }
+            }
+        }
+        val chronoMood = simulation.chronoActiveRemaining > 0.05f
+        val targetFogR: Float
+        val targetFogG: Float
+        val targetFogB: Float
+        val targetRimR: Float
+        val targetRimG: Float
+        val targetRimB: Float
+        when {
+            chronoMood -> {
+                targetFogR = 0.014f; targetFogG = 0.040f; targetFogB = 0.072f
+                targetRimR = 0.22f; targetRimG = 0.88f; targetRimB = 1.0f
+            }
+            anyBossEnragedMood -> {
+                targetFogR = 0.068f; targetFogG = 0.012f; targetFogB = 0.024f
+                targetRimR = 0.95f; targetRimG = 0.24f; targetRimB = 0.22f
+            }
+            simulation.currentWave >= 4 -> {
+                targetFogR = 0.028f; targetFogG = 0.014f; targetFogB = 0.052f
+                targetRimR = 0.56f; targetRimG = 0.28f; targetRimB = 0.78f
+            }
+            else -> {
+                targetFogR = 0.020f; targetFogG = 0.022f; targetFogB = 0.046f
+                targetRimR = 0.26f; targetRimG = 0.44f; targetRimB = 0.64f
+            }
+        }
+        moodFogR += (targetFogR - moodFogR) * lerpRate
+        moodFogG += (targetFogG - moodFogG) * lerpRate
+        moodFogB += (targetFogB - moodFogB) * lerpRate
+        moodRimR += (targetRimR - moodRimR) * lerpRate
+        moodRimG += (targetRimG - moodRimG) * lerpRate
+        moodRimB += (targetRimB - moodRimB) * lerpRate
+
         // 1. Render scene into either full native FBO or retro 480x270 FBO
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
         GLES30.glViewport(0, 0, activeFboW, activeFboH)
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClearColor(moodFogR, moodFogG, moodFogB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
 
         val fov = (simulation.fovDegrees + simulation.critPulse * 3.6f + simulation.chronoFlash * 4.5f).coerceIn(70f, 120f)
         val aspect = activeFboW.toFloat() / activeFboH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, fov, aspect, 0.15f, 118f)
+        Matrix.perspectiveM(projMatrix, 0, fov, aspect, 0.15f, 138f)
 
         val camX: Float
         val camY: Float
@@ -187,10 +250,10 @@ class RetroGlRenderer(
 
         if (simulation.phase == GamePhase.TITLE) {
             val ang = simulation.titleOrbitAngle
-            camX = cos(ang) * 17.5f
-            camY = 6.2f
-            camZ = sin(ang) * 17.5f
-            lookX = 0f; lookY = 1.6f; lookZ = 0f
+            camX = cos(ang) * 18.2f
+            camY = 6.6f + sin(ang * 0.6f) * 0.45f
+            camZ = sin(ang) * 18.2f
+            lookX = 0f; lookY = 2.0f; lookZ = -2.5f
         } else {
             val sh = simulation.cameraShake * 0.24f
             val sx = if (sh > 0.005f) (shakeRng.nextFloat() - 0.5f) * sh else 0f
@@ -205,14 +268,28 @@ class RetroGlRenderer(
             lookZ = camZ - cos(simulation.yaw) * cosP
         }
 
+        // Smooth viewmodel sway from turn rate & vertical velocity
+        var yawDelta = simulation.yaw - prevCamYaw
+        while (yawDelta > Math.PI.toFloat()) yawDelta -= (2.0 * Math.PI).toFloat()
+        while (yawDelta < -Math.PI.toFloat()) yawDelta += (2.0 * Math.PI).toFloat()
+        prevCamYaw = simulation.yaw
+        val swayLerp = (dtMood * 10f).coerceIn(0f, 1f)
+        swayX += ((yawDelta * 0.52f).coerceIn(-0.085f, 0.085f) - swayX) * swayLerp
+        swayY += (((-simulation.playerVel.y * 0.008f)).coerceIn(-0.06f, 0.06f) - swayY) * swayLerp
+
         Matrix.setLookAtM(viewMatrix, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         gatherPrioritizedLights(camX, camY, camZ)
 
+        val worldTime = ((now % 1_000_000_000_000L) * 1e-9).toFloat()
         GLES30.glUseProgram(worldProgram)
         GLES30.glUniform3f(uCamPos, camX, camY, camZ)
         GLES30.glUniform1f(uFogDensity, FOG_DENSITY)
+        GLES30.glUniform3f(uFogColor, moodFogR, moodFogG, moodFogB)
+        GLES30.glUniform3f(uRimColor, moodRimR, moodRimG, moodRimB)
+        GLES30.glUniform1f(uSpecStrength, 0.42f)
+        GLES30.glUniform1f(uWorldTime, worldTime)
         GLES30.glUniform1i(uLightCount, lightCount)
         GLES30.glUniform4fv(uLightPosRange, MAX_LIGHTS, lightPosRange, 0)
         GLES30.glUniform4fv(uLightColorInt, MAX_LIGHTS, lightColorInt, 0)
@@ -221,6 +298,7 @@ class RetroGlRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
         drawArena(a)
+        drawContactShadows(a)
         drawAbyssEmbers(a)
         drawTelegraphs(a)
         drawEnemies(a)
@@ -235,7 +313,7 @@ class RetroGlRenderer(
 
         // Diegetic 3D right hand / weapon rendered in view-space
         if (simulation.phase != GamePhase.DEAD) {
-            drawDiegeticHand(a)
+            drawDiegeticHand(a, worldTime)
         }
 
         // 2. Blit scene FBO to fullscreen with optional CRT & Chrono-Dodge aberration
@@ -489,9 +567,11 @@ class RetroGlRenderer(
 
     private fun drawArena(a: ProceduralAssets) {
         Matrix.setIdentityM(modelMatrix, 0)
+        GLES30.glUniform1f(uSpecStrength, 0.52f)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
-        drawMesh(a.arenaTopMesh, 0.85f, 0.80f, 0.82f, 0.02f, 0.01f, 0.015f)
-        drawMesh(a.arenaRimMesh, 0.55f, 0.50f, 0.54f, 0.01f, 0.005f, 0.01f)
+        drawMesh(a.arenaTopMesh, 0.88f, 0.86f, 0.96f, 0.025f, 0.022f, 0.042f)
+        GLES30.glUniform1f(uSpecStrength, 0.25f)
+        drawMesh(a.arenaRimMesh, 0.58f, 0.54f, 0.66f, 0.015f, 0.010f, 0.024f)
 
         // Glowing obsidian edge markers (intensify slightly when any boss enrages)
         var anyBossEnraged = false
@@ -571,8 +651,73 @@ class RetroGlRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
         }
 
+        // Inlaid non-Euclidean summoning sigil pulsing gently beneath the central dais
+        val sigilPulse = (if (anyBossEnraged) 0.58f else 0.28f) + 0.14f * sin(tSec * (if (anyBossEnraged) 3.8f else 1.6f))
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        GLES30.glDepthMask(false)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.sigilTextureId)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 0.032f, 0f)
+        Matrix.rotateM(modelMatrix, 0, tSec * (if (anyBossEnraged) 14f else 4.2f), 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, 7.2f, 1f, 7.2f)
+        drawMesh(a.sigilQuadMesh, 0f, 0f, 0f, edgeR * sigilPulse, edgeG * sigilPulse * 0.9f, edgeB * sigilPulse + 0.10f)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
         drawInteractiveArenaProps(a, tSec, anyBossEnraged)
         drawAbyssBackdrop(a, tSec, anyBossEnraged, edgeR, edgeG, edgeB)
+    }
+
+    /**
+     * Smooth ground contact shadows beneath every creature, boss, barrel, and floating crystal
+     * so entities feel firmly anchored in 3D space with instant height readability.
+     */
+    private fun drawContactShadows(a: ProceduralAssets) {
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.shadowTextureId)
+        GLES30.glUniform1f(uSpecStrength, 0f)
+
+        fun blob(x: Float, z: Float, height: Float, baseRadius: Float, baseAlpha: Float = 0.72f) {
+            if (x * x + z * z > 24.5f * 24.5f) return
+            val hAtten = (1f - (height / 10.5f)).coerceIn(0.18f, 1.0f)
+            val rad = baseRadius * (0.95f + (height * 0.08f).coerceAtMost(0.8f))
+            GLES30.glUniform1f(uAlpha, baseAlpha * hAtten)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, x, 0.025f, z)
+            Matrix.scaleM(modelMatrix, 0, rad, 1f, rad)
+            drawMesh(a.sigilQuadMesh, 0f, 0f, 0f, 0f, 0f, 0f)
+        }
+
+        for (sq in simulation.squids) if (sq.active) blob(sq.pos.x, sq.pos.z, sq.pos.y, 2.1f, 0.65f)
+        for (sk in simulation.skulls1) if (sk.active) blob(sk.pos.x, sk.pos.z, sk.pos.y, 0.85f, 0.56f)
+        for (sk in simulation.skulls2) if (sk.active) blob(sk.pos.x, sk.pos.z, sk.pos.y, 1.0f, 0.62f)
+        for (sp in simulation.spiders) if (sp.active) blob(sp.pos.x, sp.pos.z, sp.pos.y, if (sp.isMini) 0.65f else 1.05f, 0.68f)
+        for (cu in simulation.cultists) if (cu.active) blob(cu.pos.x, cu.pos.z, cu.pos.y, 1.1f, 0.70f)
+        for (ab in simulation.abominations) if (ab.active) blob(ab.pos.x, ab.pos.z, ab.pos.y, 2.4f, 0.72f)
+        for (k in simulation.kamikazes) if (k.active) blob(k.pos.x, k.pos.z, k.pos.y, 0.92f, 0.64f)
+        for (kn in simulation.knights) if (kn.active) blob(kn.pos.x, kn.pos.z, kn.pos.y, 1.55f, 0.76f)
+        for (lp in simulation.leapers) if (lp.active) blob(lp.pos.x, lp.pos.z, lp.pos.y, 1.05f, 0.68f)
+        for (nc in simulation.necros) if (nc.active) blob(nc.pos.x, nc.pos.z, nc.pos.y, 1.25f, 0.66f)
+        for (gl in simulation.golems) if (gl.active) blob(gl.pos.x, gl.pos.z, gl.pos.y, 2.25f, 0.82f)
+        for (ar in simulation.archons) if (ar.active) blob(ar.pos.x, ar.pos.z, ar.pos.y, 1.45f, 0.60f)
+        for (b in simulation.bosses) if (b.active) blob(b.pos.x, b.pos.z, b.pos.y, 3.4f, 0.84f)
+        for (c in simulation.centipedes) {
+            if (!c.active) continue
+            val r = if (c.isGigapede) 1.55f else 1.15f
+            for (seg in c.segments) if (seg.active) blob(seg.pos.x, seg.pos.z, seg.pos.y, r, 0.64f)
+        }
+        for (d in simulation.destructibles) {
+            if (!d.active) continue
+            blob(d.homeX, d.homeZ, if (d.isBarrel) 0.3f else 1.4f, if (d.isBarrel) 1.15f else 1.0f, 0.72f)
+        }
+
+        GLES30.glUniform1f(uAlpha, 1.0f)
+        GLES30.glUniform1f(uSpecStrength, 0.42f)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun drawInteractiveArenaProps(
@@ -769,6 +914,44 @@ class RetroGlRenderer(
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
+        // 0b. Colossal Lovecraftian Abyssal Eclipse looming high behind the Boss Temple
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 22.5f, -54.0f)
+        drawMesh(a.eclipseMesh, 0.01f, 0.01f, 0.02f, 0f, 0f, 0f)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        GLES30.glDepthMask(false)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 22.5f, -53.2f)
+        Matrix.rotateM(modelMatrix, 0, tSec * (if (anyBossEnraged) 14f else 4f), 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, 34f, 34f, 1f)
+        drawMesh(a.haloRingMesh, 0f, 0f, 0f, runeR * 1.15f, runeG * 0.78f, runeB * 1.05f)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 22.5f, -52.8f)
+        Matrix.rotateM(modelMatrix, 0, -tSec * (if (anyBossEnraged) 20f else 6f), 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, 42f, 42f, 1f)
+        drawMesh(a.haloRingMesh, 0f, 0f, 0f, runeR * 0.48f, runeG * 0.42f, runeB * 0.76f)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        // 0c. Writhing colossal outer cosmic tentacles emerging out of the abyssal mist
+        val tendrilCount = if (quality.showOverheadRings) 6 else 3
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+        for (ti in 0 until tendrilCount) {
+            val ang = (ti.toFloat() / tendrilCount) * 6.28318f + 0.52f
+            val dist = 31.5f + (ti % 2) * 5.0f
+            val tx = cos(ang) * dist
+            val tz = sin(ang) * dist
+            val sway = sin(tSec * 0.65f + ti * 1.4f) * 9.5f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, tx, -9.5f, tz)
+            Matrix.rotateM(modelMatrix, 0, -ang * 57.2958f + 90f, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, sway, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, 8f + cos(tSec * 0.45f + ti) * 6f, 1f, 0f, 0f)
+            drawMesh(a.outerTendrilMesh, 0.22f, 0.18f, 0.28f, runeR * 0.06f, runeG * 0.05f, runeB * 0.09f)
+        }
+
         // 1. Living pulsing rim braziers around the arena perimeter
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
         val brazierCount = 6
@@ -860,13 +1043,16 @@ class RetroGlRenderer(
     }
 
     private fun drawEnemies(a: ProceduralAssets) {
-        // Squids: armored carapace + bright rotating crystal weak point
+        val globalTime = simulation.elapsedSeconds.toFloat()
+        // Squids: armored carapace + bright rotating crystal weak point + organic abyssal tilt
         for (sq in simulation.squids) {
             if (!sq.active) continue
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, sq.pos.x, sq.pos.y, sq.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(sq.spinAngle.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, sin(sq.age * 1.8f) * 6.5f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, cos(sq.age * 1.3f) * 4.5f, 1f, 0f, 0f)
             val flash = sq.hitFlash
             drawMesh(
                 a.squidBodyMesh,
@@ -882,26 +1068,34 @@ class RetroGlRenderer(
             drawMesh(a.squidCrystalMesh, 0.2f, 0.05f, 0.05f, 1.35f + flash, 0.18f + flash * 0.9f, 0.12f + flash * 0.8f)
         }
 
-        // Skull I + glowing bone-amber eyes
+        // Skull I + glowing bone-amber eyes + chattering wobble
         for (sk in simulation.skulls1) {
             if (!sk.active) continue
+            val chatter = sin(globalTime * 11f + sk.bobPhase) * 7f
+            val pitchBob = cos(globalTime * 7.5f + sk.bobPhase) * 4.5f
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.boneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, sk.pos.x, sk.pos.y, sk.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(sk.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, pitchBob, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, chatter, 0f, 0f, 1f)
             val f = sk.hitFlash
             drawMesh(a.skull1Mesh, 0.95f, 0.88f, 0.78f, 0.38f + f, 0.30f + f, 0.22f + f * 0.8f)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
             drawMesh(a.skullEyesMesh, 0.2f, 0.08f, 0.05f, 1.55f, 0.55f, 0.12f)
         }
 
-        // Skull II (horned crimson-ember skull + blazing red eyes)
+        // Skull II (horned crimson-ember skull + blazing red eyes + aggressive chatter)
         for (sk in simulation.skulls2) {
             if (!sk.active) continue
+            val chatter = sin(globalTime * 14f + sk.bobPhase) * 9.5f
+            val pitchBob = cos(globalTime * 9.5f + sk.bobPhase) * 6f
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.boneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, sk.pos.x, sk.pos.y, sk.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(sk.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, pitchBob, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, chatter, 0f, 0f, 1f)
             Matrix.scaleM(modelMatrix, 0, 1.15f, 1.15f, 1.15f)
             val f = sk.hitFlash
             drawMesh(a.skull2Mesh, 1.0f, 0.78f, 0.65f, 0.85f + f, 0.28f + f, 0.08f + f * 0.8f)
@@ -910,7 +1104,6 @@ class RetroGlRenderer(
         }
 
         // Centipedes & Gigapedes (Devil Daggers style armored head, mandibles, eyes & glowing weak-point gems)
-        val globalTime = simulation.elapsedSeconds.toFloat()
         for (c in simulation.centipedes) {
             if (!c.active) continue
             val baseScale = if (c.isGigapede) 1.38f else 1.0f
@@ -1015,13 +1208,16 @@ class RetroGlRenderer(
             }
         }
 
-        // Spiders
+        // Spiders with rhythmic crawl pitch/roll bob
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
         for (sp in simulation.spiders) {
             if (!sp.active) continue
+            val crawlFreq = if (sp.isMini) 20f else 14f
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, sp.pos.x, sp.pos.y, sp.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(sp.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, sin(sp.age * crawlFreq) * 6.5f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, cos(sp.age * crawlFreq * 0.7f) * 4.5f, 1f, 0f, 0f)
             val s = if (sp.isMini) 0.62f else 1.0f
             Matrix.scaleM(modelMatrix, 0, s, s, s)
             val f = sp.hitFlash
@@ -1039,13 +1235,15 @@ class RetroGlRenderer(
             drawMesh(a.eggMesh, 0.2f, 0.05f, 0.22f, 0.95f + f, 0.22f + f, 0.85f + f)
         }
 
-        // Eldritch Acolytes (Cultists)
+        // Eldritch Acolytes (Cultists) with gentle ritual levitation sway
         for (cu in simulation.cultists) {
             if (!cu.active) continue
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, cu.pos.x, cu.pos.y, cu.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(cu.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, sin(cu.bobPhase * 0.9f) * 6.5f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, cos(cu.bobPhase * 0.65f) * 4.0f, 1f, 0f, 0f)
             val f = cu.hitFlash
             drawMesh(a.cultistMesh, 0.16f, 0.28f, 0.24f, 0.12f + f, 0.65f + f, 0.45f + f)
         }
@@ -1099,17 +1297,22 @@ class RetroGlRenderer(
             drawMesh(a.tendrilMesh, 0.16f, 0.06f, 0.22f, 0.55f + f, 0.12f + f, 0.98f + f)
         }
 
-        // Wybuchowy Kamikadze
+        // Wybuchowy Kamikadze (intensifying violent jitter when priming)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
         for (k in simulation.kamikazes) {
             if (!k.active) continue
-            val pulse = if (k.priming) (1.0f + 0.24f * sin(k.bobPhase * 2.2f)) else 1.0f
+            val fuseUrgency = if (k.priming) (1f - (k.fuseTimer / k.fuseDuration)).coerceIn(0f, 1f) else 0f
+            val pulse = if (k.priming) (1.0f + (0.20f + fuseUrgency * 0.16f) * sin(k.bobPhase * 2.4f)) else 1.0f
             val f = k.hitFlash
-            val primeGlow = if (k.priming) (0.55f + 0.45f * sin(k.bobPhase * 2.4f)) else 0f
+            val primeGlow = if (k.priming) (0.55f + 0.45f * sin(k.bobPhase * 2.8f)) else 0f
+            val jitter = if (k.priming) sin(globalTime * (38f + fuseUrgency * 28f) + k.bobPhase) * (0.06f + fuseUrgency * 0.12f) else 0f
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, k.pos.x, k.pos.y, k.pos.z)
+            Matrix.translateM(modelMatrix, 0, k.pos.x + jitter, k.pos.y, k.pos.z - jitter * 0.8f)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(k.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-            Matrix.rotateM(modelMatrix, 0, globalTime * 95f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, globalTime * (95f + fuseUrgency * 260f), 0f, 0f, 1f)
+            if (k.priming) {
+                Matrix.rotateM(modelMatrix, 0, sin(globalTime * 42f) * (10f + fuseUrgency * 14f), 1f, 0f, 0f)
+            }
             Matrix.scaleM(modelMatrix, 0, pulse, pulse, pulse)
             drawMesh(
                 a.kamikazeMesh,
@@ -1124,6 +1327,7 @@ class RetroGlRenderer(
         for (kn in simulation.knights) {
             if (!kn.active) continue
             val yawDeg = Math.toDegrees(kn.yaw.toDouble()).toFloat()
+            val strideRoll = sin(kn.stepPhase) * 4.5f
             val f = kn.hitFlash
             val sf = kn.shieldFlash
 
@@ -1131,6 +1335,7 @@ class RetroGlRenderer(
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, kn.pos.x, kn.pos.y, kn.pos.z)
             Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, strideRoll, 0f, 0f, 1f)
             drawMesh(a.knightBodyMesh, 0.48f, 0.50f, 0.58f, 0.10f + f, 0.10f + f, 0.16f + f)
 
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
@@ -1172,7 +1377,7 @@ class RetroGlRenderer(
             )
         }
 
-        // Nekro-Kapłan (Floating summoner projecting ward aura)
+        // Nekro-Kapłan (Floating summoner projecting ward aura + ritual sway)
         for (nc in simulation.necros) {
             if (!nc.active) continue
             val f = nc.hitFlash
@@ -1181,6 +1386,8 @@ class RetroGlRenderer(
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, nc.pos.x, nc.pos.y, nc.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(nc.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, sin(nc.bobPhase * 0.85f) * 6.5f, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, cos(nc.bobPhase * 0.6f) * 3.8f, 1f, 0f, 0f)
             drawMesh(
                 a.necroMesh,
                 0.24f, 0.42f, 0.38f,
@@ -1190,17 +1397,19 @@ class RetroGlRenderer(
             )
         }
 
-        // Runiczny Golem (Heavy armored monolith + 3 orbiting stone slabs + glowing chest core)
+        // Runiczny Golem (Heavy armored monolith + 3 orbiting stone slabs + glowing chest core + stomp sway)
         for (gl in simulation.golems) {
             if (!gl.active) continue
             val f = gl.hitFlash
             val yawDeg = Math.toDegrees(gl.yaw.toDouble()).toFloat()
             val slamPulse = if (gl.slamPriming) (0.5f + 0.5f * sin(globalTime * 20f)) else 0f
+            val stompRoll = if (gl.slamPriming) sin(globalTime * 28f) * 3.5f else sin(gl.stepPhase) * 4.2f
 
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, gl.pos.x, gl.pos.y, gl.pos.z)
             Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, stompRoll, 0f, 0f, 1f)
             drawMesh(
                 a.golemBodyMesh,
                 0.46f, 0.44f, 0.48f,
@@ -1274,10 +1483,13 @@ class RetroGlRenderer(
             val bg = if (p3) b.archetype.g * 0.65f else b.archetype.g
             val bb = if (p3) (b.archetype.b * 0.65f + 0.35f) else b.archetype.b
 
+            val bankTilt = sin(globalTime * (if (p3) 2.6f else 1.4f) + b.orbitAngle) * (if (p3) 9f else 5.5f)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, b.pos.x, b.pos.y, b.pos.z)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(b.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, bankTilt, 0f, 0f, 1f)
+            Matrix.rotateM(modelMatrix, 0, cos(b.eyePulse * 0.6f) * 3.5f, 1f, 0f, 0f)
             Matrix.scaleM(modelMatrix, 0, 1.38f * pulse, 1.38f * pulse, 1.38f * pulse)
             drawMesh(
                 a.bossBodyMesh,
@@ -1289,10 +1501,11 @@ class RetroGlRenderer(
                 bb * (0.52f + enrageFlicker * (if (p3) 0.85f else 0.45f)) + f
             )
 
-            // Orbiting jagged boss crown spikes
+            // Orbiting jagged boss crown spikes with tilting wrath angle in Phase II/III
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, b.pos.x, b.pos.y + 0.35f, b.pos.z)
+            Matrix.rotateM(modelMatrix, 0, if (p3) 14f else if (p2) 8f else 0f, 1f, 0f, 0f)
             Matrix.rotateM(modelMatrix, 0, Math.toDegrees(b.spinAngle.toDouble()).toFloat() * (if (p3) 1.8f else 1f), 0f, 1f, 0f)
             Matrix.scaleM(modelMatrix, 0, 1.25f * pulse, 1.25f, 1.25f * pulse)
             drawMesh(
@@ -1820,7 +2033,7 @@ class RetroGlRenderer(
         }
     }
 
-    private fun drawDiegeticHand(a: ProceduralAssets) {
+    private fun drawDiegeticHand(a: ProceduralAssets, worldTime: Float) {
         // Clear depth so the 3D right hand/weapon never clips inside nearby skulls/walls
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         val aspect = activeFboW.toFloat() / activeFboH.toFloat()
@@ -1829,8 +2042,9 @@ class RetroGlRenderer(
         Matrix.multiplyMM(vpMatrix, 0, handProj, 0, viewMatrix, 0)
 
         val bobT = simulation.elapsedSeconds.toFloat()
-        val bobX = sin(bobT * 3.1f) * 0.015f
-        val bobY = cos(bobT * 6.2f) * 0.012f
+        val speedFactor = (hypot(simulation.playerVel.x, simulation.playerVel.z) / 10f).coerceIn(0f, 1.4f)
+        val bobX = sin(bobT * (3.1f + speedFactor * 4.5f)) * (0.012f + speedFactor * 0.012f)
+        val bobY = cos(bobT * (6.2f + speedFactor * 9.0f)) * (0.010f + speedFactor * 0.010f)
         val kick = simulation.recoilKick * 0.14f
         val crit = simulation.critPulse
         val slashSign = simulation.critSlashDir
@@ -1838,47 +2052,84 @@ class RetroGlRenderer(
         val tr = (tr0 + crit * (1.0f - tr0)).coerceIn(0f, 1f)
         val tg = (tg0 + crit * (0.76f - tg0)).coerceIn(0f, 1f)
         val tb = (tb0 + crit * (0.24f - tb0)).coerceIn(0f, 1f)
-        val glow = 0.72f + simulation.handGlowPulse * 0.85f + crit * 1.10f
+        val glow = 0.76f + simulation.handGlowPulse * 0.88f + crit * 1.15f
 
+        GLES30.glUniform1f(uSpecStrength, 0.78f)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
         Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(
-            modelMatrix,
-            0,
-            0.42f + bobX - crit * 0.075f * slashSign,
-            -0.34f + bobY - kick * 0.35f + crit * 0.045f,
-            -0.78f + kick - crit * 0.11f
-        )
-        Matrix.rotateM(modelMatrix, 0, -14f + kick * 65f - crit * 22f, 1f, 0f, 0f)
-        Matrix.rotateM(modelMatrix, 0, -12f + crit * 26f * slashSign, 0f, 1f, 0f)
-        Matrix.rotateM(modelMatrix, 0, crit * 34f * slashSign, 0f, 0f, 1f)
 
-        if (simulation.activeWeapon == WeaponMode.GRENADE_LAUNCHER) {
-            Matrix.translateM(modelMatrix, 0, -0.02f, 0.06f, 0.04f)
-            Matrix.scaleM(modelMatrix, 0, 1.08f, 1.08f, 1.08f)
-            drawMesh(a.grenadeLauncherMesh, 0.48f, 0.44f, 0.48f, tr * glow * 0.68f, tg * glow * 0.68f, tb * glow * 0.68f)
-        } else {
-            drawMesh(a.handMesh, 0.6f, 0.55f, 0.58f, tr * glow * 0.7f, tg * glow * 0.7f, tb * glow * 0.7f)
+        when (simulation.activeWeapon) {
+            WeaponMode.GRENADE_LAUNCHER -> {
+                Matrix.translateM(
+                    modelMatrix, 0,
+                    0.40f + bobX + swayX,
+                    -0.29f + bobY + swayY - kick * 0.30f,
+                    -0.74f + kick * 1.25f
+                )
+                Matrix.rotateM(modelMatrix, 0, -10f + kick * 92f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, -10f + swayX * 140f, 0f, 1f, 0f)
+                Matrix.scaleM(modelMatrix, 0, 1.12f, 1.12f, 1.12f)
+                drawMesh(a.grenadeLauncherMesh, 0.54f, 0.50f, 0.56f, tr * glow * 0.72f, tg * glow * 0.72f, tb * glow * 0.72f)
+            }
+            WeaponMode.VOID_LANCE -> {
+                Matrix.translateM(
+                    modelMatrix, 0,
+                    0.40f + bobX + swayX,
+                    -0.30f + bobY + swayY - kick * 0.14f,
+                    -0.70f + kick * 0.90f - crit * 0.22f
+                )
+                Matrix.rotateM(modelMatrix, 0, -6f + kick * 28f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, -10f + swayX * 130f, 0f, 1f, 0f)
+                Matrix.rotateM(modelMatrix, 0, sin(worldTime * 2.2f) * 3f, 0f, 0f, 1f)
+                Matrix.scaleM(modelMatrix, 0, 1.05f, 1.05f, 1.05f)
+                drawMesh(a.fpVoidLanceMesh, 0.52f, 0.56f, 0.68f, tr * glow * 0.85f, tg * glow * 0.85f, tb * glow * 0.85f)
+            }
+            WeaponMode.REAPER_SCYTHE -> {
+                Matrix.translateM(
+                    modelMatrix, 0,
+                    0.46f + bobX + swayX - (kick + crit * 0.6f) * 0.20f,
+                    -0.32f + bobY + swayY + kick * 0.08f,
+                    -0.72f + kick * 0.35f - crit * 0.16f
+                )
+                Matrix.rotateM(modelMatrix, 0, -12f + kick * 45f - crit * 30f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, -14f + (kick * 140f + crit * 52f) * slashSign, 0f, 1f, 0f)
+                Matrix.rotateM(modelMatrix, 0, (kick * 65f + crit * 45f) * slashSign, 0f, 0f, 1f)
+                Matrix.scaleM(modelMatrix, 0, 1.05f, 1.05f, 1.05f)
+                drawMesh(a.fpReaperScytheMesh, 0.58f, 0.54f, 0.62f, tr * glow * 0.82f, tg * glow * 0.82f, tb * glow * 0.82f)
+            }
+            WeaponMode.DAGGERS -> {
+                Matrix.translateM(
+                    modelMatrix, 0,
+                    0.42f + bobX + swayX - crit * 0.075f * slashSign,
+                    -0.34f + bobY + swayY - kick * 0.35f + crit * 0.045f,
+                    -0.78f + kick - crit * 0.11f
+                )
+                Matrix.rotateM(modelMatrix, 0, -14f + kick * 65f - crit * 22f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, -12f + swayX * 120f + crit * 26f * slashSign, 0f, 1f, 0f)
+                Matrix.rotateM(modelMatrix, 0, crit * 34f * slashSign, 0f, 0f, 1f)
+                drawMesh(a.handMesh, 0.64f, 0.58f, 0.64f, tr * glow * 0.72f, tg * glow * 0.72f, tb * glow * 0.72f)
+            }
         }
 
         // Spinning diegetic halo ring showing Tier power & Homing presence!
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
-        Matrix.translateM(modelMatrix, 0, 0f, 0.02f, -0.18f)
-        Matrix.rotateM(modelMatrix, 0, bobT * (70f + simulation.powerTier * 45f) + crit * 120f * slashSign, 0f, 0f, 1f)
-        val ringScale = 0.62f + (simulation.powerTier - 1) * 0.22f + (if (simulation.homingCharges > 0) 0.12f else 0f) + crit * 0.28f
+        Matrix.translateM(modelMatrix, 0, 0f, 0.02f, -0.22f)
+        Matrix.rotateM(modelMatrix, 0, bobT * (78f + simulation.powerTier * 48f) + crit * 120f * slashSign, 0f, 0f, 1f)
+        val ringScale = 0.64f + (simulation.powerTier - 1) * 0.22f + (if (simulation.homingCharges > 0) 0.12f else 0f) + crit * 0.28f
         Matrix.scaleM(modelMatrix, 0, ringScale, ringScale, 1f)
-        drawMesh(a.haloRingMesh, 0.2f, 0.1f, 0.1f, tr * glow * 1.4f, tg * glow * 1.4f, tb * glow * 1.4f)
+        drawMesh(a.haloRingMesh, 0.2f, 0.1f, 0.1f, tr * glow * 1.45f, tg * glow * 1.45f, tb * glow * 1.45f)
 
-        // Crisp retro muzzle flash burst when firing Shotgun / Spray / Homing / Grenade
+        // Crisp multi-axis muzzle flash burst when firing Shotgun / Spray / Homing / Grenade
         val mf = simulation.muzzleFlashPulse
         if (mf > 0.04f) {
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, 0.36f + bobX, -0.26f + bobY, -1.04f + kick * 0.5f)
+            Matrix.translateM(modelMatrix, 0, 0.36f + bobX + swayX * 0.7f, -0.26f + bobY + swayY * 0.7f, -1.04f + kick * 0.5f)
             Matrix.rotateM(modelMatrix, 0, bobT * 290f, 0f, 0f, 1f)
-            val fScale = 0.35f + mf * 0.82f
+            val fScale = 0.38f + mf * 0.85f
             Matrix.scaleM(modelMatrix, 0, fScale, fScale, 1f)
-            drawMesh(a.muzzleFlashMesh, 0.2f, 0.1f, 0.05f, tr * mf * 1.85f, tg * mf * 1.85f, tb * mf * 1.85f)
+            drawMesh(a.muzzleFlashMesh, 0.2f, 0.1f, 0.05f, tr * mf * 1.95f, tg * mf * 1.95f, tb * mf * 1.95f)
         }
+        GLES30.glUniform1f(uSpecStrength, 0.42f)
     }
 
     private fun drawMesh(
@@ -1957,7 +2208,7 @@ class RetroGlRenderer(
         GLES30.glGenRenderbuffers(1, rbos, 0)
         fboDepthRbo = rbos[0]
         GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, fboDepthRbo)
-        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT16, targetW, targetH)
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, targetW, targetH)
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, fboColorTex, 0)
@@ -2075,7 +2326,7 @@ void main() {
 """
 
 private const val WORLD_FRAG = """#version 300 es
-precision mediump float;
+precision highp float;
 
 in vec3 vWorldPos;
 in vec3 vNormal;
@@ -2085,6 +2336,10 @@ uniform vec3 uBaseColor;
 uniform vec3 uEmissive;
 uniform vec3 uCamPos;
 uniform float uFogDensity;
+uniform vec3 uFogColor;
+uniform vec3 uRimColor;
+uniform float uSpecStrength;
+uniform float uWorldTime;
 uniform float uAlpha;
 uniform sampler2D uTex;
 uniform int uLightCount;
@@ -2093,10 +2348,31 @@ uniform vec4 uLightColorInt[28];
 
 out vec4 fragColor;
 
+vec3 acesTone(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 void main() {
     vec3 texel = texture(uTex, vUv).rgb * uBaseColor;
     vec3 N = normalize(vNormal);
-    vec3 lighting = vec3(0.0);
+    vec3 V = normalize(uCamPos - vWorldPos);
+
+    // Subtle cosmic moonlight hemisphere + directional key so obsidian silhouettes stay readable
+    vec3 moonDir = normalize(vec3(-0.38, 0.84, -0.39));
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 ambient = mix(vec3(0.055, 0.032, 0.068), vec3(0.115, 0.135, 0.215), hemi);
+    float moonNdl = max(dot(N, moonDir), 0.0);
+    vec3 lighting = ambient + vec3(0.18, 0.22, 0.36) * moonNdl;
+    vec3 specAccum = vec3(0.0);
+
+    // Subtle wet-stone glint from moonlight
+    vec3 moonH = normalize(moonDir + V);
+    specAccum += vec3(0.16, 0.20, 0.34) * pow(max(dot(N, moonH), 0.0), 22.0) * 0.55;
 
     for (int i = 0; i < 28; i++) {
         if (i >= uLightCount) break;
@@ -2107,17 +2383,38 @@ void main() {
             float atten = 1.0 - (dist / range);
             atten = atten * atten;
             vec3 L = toLight / max(dist, 0.001);
-            float ndl = max(dot(N, L), 0.14);
-            lighting += uLightColorInt[i].rgb * (uLightColorInt[i].a * atten * ndl);
+            float ndl = max(dot(N, L), 0.08);
+            vec3 lCol = uLightColorInt[i].rgb * (uLightColorInt[i].a * atten);
+            lighting += lCol * ndl;
+            if (uSpecStrength > 0.01) {
+                vec3 H = normalize(L + V);
+                float sp = pow(max(dot(N, H), 0.0), 26.0);
+                specAccum += lCol * (sp * 0.55);
+            }
         }
     }
 
-    vec3 color = texel * lighting + uEmissive;
+    // Eldritch Fresnel rim lighting sculpting every horror silhouette against the abyss
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.1);
+    vec3 rim = uRimColor * fresnel * 0.62;
+
+    // Subtle abyssal contact darkening at the very edge of the floating stone rim
+    float radial = length(vWorldPos.xz);
+    float edgeAo = 1.0 - smoothstep(21.2, 24.5, radial) * 0.22;
+
+    vec3 color = texel * lighting * edgeAo + specAccum * uSpecStrength + uEmissive + rim;
+
+    // Animated layered Lovecraftian abyss fog + low drifting mist around rim
     float camDist = length(vWorldPos - uCamPos);
-    float fogFactor = exp(-pow(camDist * uFogDensity, 2.0));
-    color = mix(vec3(0.0), color, clamp(fogFactor, 0.0, 1.0));
-    // Subtle retro tonal compression
-    color = color / (color + vec3(0.65)) * 1.45;
+    float fogFactor = exp(-pow(camDist * uFogDensity, 1.85));
+    float mistWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.14 + uWorldTime * 0.45) * cos(vWorldPos.z * 0.13 - uWorldTime * 0.38);
+    float lowMist = (1.0 - smoothstep(-2.0, 4.2, vWorldPos.y)) * smoothstep(14.0, 29.0, radial) * (0.28 + 0.22 * mistWave);
+    vec3 mistTint = uFogColor * 2.2 + vec3(0.028, 0.024, 0.056);
+    color = mix(color, mistTint, clamp(lowMist, 0.0, 0.62));
+    color = mix(uFogColor, color, clamp(fogFactor, 0.0, 1.0));
+
+    // Filmic ACES tone mapping with rich cosmic contrast
+    color = acesTone(color * 1.18);
     fragColor = vec4(color, uAlpha);
 }
 """
@@ -2133,7 +2430,7 @@ void main() {
 """
 
 private const val BLIT_FRAG = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uBlitTex;
 uniform vec3 uFlashColor;
@@ -2146,7 +2443,7 @@ out vec4 fragColor;
 void main() {
     vec2 centered = vUv - 0.5;
     float edgeDist = length(centered);
-    float chromaOffset = (uCrtEnabled * 0.0022 * edgeDist) + uAberration * 0.0085 * (0.4 + edgeDist);
+    float chromaOffset = (uCrtEnabled * 0.0020 * edgeDist) + uAberration * 0.0082 * (0.4 + edgeDist);
     vec3 col;
     if (chromaOffset > 0.00015) {
         vec2 dir = centered / max(edgeDist, 0.001) * chromaOffset;
@@ -2156,17 +2453,31 @@ void main() {
     } else {
         col = texture(uBlitTex, vUv).rgb;
     }
+
+    // Lightweight 4-tap emissive bloom halo so eldritch runes, eyes & spells glow richly
+    vec2 texel = 2.6 / max(uResolution, vec2(1.0));
+    vec3 glow =
+        texture(uBlitTex, clamp(vUv + vec2( texel.x,  texel.y), 0.0, 1.0)).rgb +
+        texture(uBlitTex, clamp(vUv + vec2(-texel.x,  texel.y), 0.0, 1.0)).rgb +
+        texture(uBlitTex, clamp(vUv + vec2( texel.x, -texel.y), 0.0, 1.0)).rgb +
+        texture(uBlitTex, clamp(vUv + vec2(-texel.x, -texel.y), 0.0, 1.0)).rgb;
+    glow *= 0.25;
+    float luma = dot(glow, vec3(0.299, 0.587, 0.114));
+    vec3 bloom = max(glow - vec3(0.46), vec3(0.0)) * smoothstep(0.42, 0.95, luma);
+    col += bloom * 0.44;
+
     if (uCrtEnabled > 0.5) {
-        // Resolution-aware horizontal scanlines (capped cleanly on high-DPI displays)
-        float scanLines = min(uResolution.y, 420.0);
-        float scan = 0.87 + 0.13 * sin(vUv.y * scanLines * 6.2831853);
+        float scanLines = min(uResolution.y, 440.0);
+        float scan = 0.89 + 0.11 * sin(vUv.y * scanLines * 6.2831853);
         col *= scan;
         vec2 ditherGrid = min(uResolution, vec2(960.0, 540.0));
         float dither = fract(sin(dot(floor(vUv * ditherGrid) + floor(uTime * 12.0), vec2(12.9898, 78.233))) * 43758.5453);
-        col += (dither - 0.5) * 0.016;
+        col += (dither - 0.5) * 0.014;
     }
-    float vig = 1.0 - dot(centered, centered) * (0.58 + uCrtEnabled * 0.24);
-    col *= clamp(vig, 0.36, 1.0);
+
+    // Gentle cosmic film grain + atmospheric indigo edge vignette
+    float vig = 1.0 - dot(centered, centered) * (0.56 + uCrtEnabled * 0.22);
+    col *= clamp(vig, 0.34, 1.0);
     col = mix(col, uFlashColor, clamp(uFlashAmount, 0.0, 0.78));
     fragColor = vec4(col, 1.0);
 }
