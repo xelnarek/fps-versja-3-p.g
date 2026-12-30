@@ -571,7 +571,158 @@ class RetroGlRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
         }
 
+        drawInteractiveArenaProps(a, tSec, anyBossEnraged)
         drawAbyssBackdrop(a, tSec, anyBossEnraged, edgeR, edgeG, edgeB)
+    }
+
+    private fun drawInteractiveArenaProps(
+        a: ProceduralAssets,
+        tSec: Float,
+        anyBossEnraged: Boolean
+    ) {
+        // 1. Elevated standable sniper platforms
+        for (idx in com.example.game.engine.GameConstants.ELEVATED_PLATFORMS.indices) {
+            val pl = com.example.game.engine.GameConstants.ELEVATED_PLATFORMS[idx]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, pl.x, 0f, pl.z)
+            Matrix.scaleM(modelMatrix, 0, pl.halfW, pl.topY, pl.halfD)
+            drawMesh(a.elevatedPlatformMesh, 0.72f, 0.68f, 0.74f, 0.05f, 0.03f, 0.045f)
+
+            // Glowing ledge strip so edges are instantly legible in combat
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            val rimPulse = 0.78f + 0.22f * sin(tSec * 3.1f + idx)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, pl.x, pl.topY - 0.10f, pl.z)
+            Matrix.scaleM(modelMatrix, 0, pl.halfW * 2.02f, 0.12f, pl.halfD * 2.02f)
+            drawMesh(
+                a.sparkMesh, 0.15f, 0.1f, 0.12f,
+                (if (anyBossEnraged) 1.25f else 0.92f) * rimPulse,
+                (if (anyBossEnraged) 0.22f else 0.56f) * rimPulse,
+                (if (anyBossEnraged) 0.14f else 0.20f) * rimPulse
+            )
+        }
+
+        // 2. Jump pads with rising kinetic rings
+        val padPulse = 0.75f + 0.25f * sin(tSec * 5.4f)
+        for (idx in com.example.game.engine.GameConstants.JUMP_PADS.indices) {
+            val jp = com.example.game.engine.GameConstants.JUMP_PADS[idx]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, jp.x, 0f, jp.z)
+            drawMesh(a.jumpPadMesh, 0.55f, 0.58f, 0.66f, 0.06f, 0.12f, 0.18f)
+
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            // Base glowing disc ring
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, jp.x, 0.26f, jp.z)
+            Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
+            Matrix.scaleM(modelMatrix, 0, 3.8f, 3.8f, 1.0f)
+            drawMesh(a.haloRingMesh, 0f, 0f, 0f, 0.22f * padPulse, 0.98f * padPulse, 1.15f * padPulse)
+
+            // Two rising energy rings signaling upward boost
+            for (r in 0 until 2) {
+                val lift = ((tSec * 1.45f + r * 0.5f + idx * 0.17f) % 1f)
+                val alpha = (1f - lift) * 0.95f
+                val sc = 2.6f - lift * 0.9f
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, jp.x, 0.28f + lift * 1.65f, jp.z)
+                Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
+                Matrix.scaleM(modelMatrix, 0, sc, sc, 1.0f)
+                drawMesh(a.haloRingMesh, 0f, 0f, 0f, 0.30f * alpha, 1.05f * alpha, 1.0f * alpha)
+            }
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+
+        // 3. Destructible magma barrels & amethyst power crystals
+        for (i in simulation.destructibles.indices) {
+            val d = simulation.destructibles[i]
+            if (!d.active) continue
+            val flash = d.hitFlash
+            if (d.isBarrel) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, d.homeX, 0f, d.homeZ)
+                drawMesh(
+                    a.barrelMesh,
+                    0.58f + flash * 0.42f, 0.24f + flash * 0.4f, 0.18f + flash * 0.3f,
+                    0.35f + flash * 1.1f, 0.08f + flash * 0.6f, 0.04f
+                )
+                // Glowing magma core cap
+                val mp = 0.72f + 0.28f * sin(tSec * 6.0f + i)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, d.homeX, 1.78f + sin(tSec * 3.5f + i) * 0.08f, d.homeZ)
+                Matrix.rotateM(modelMatrix, 0, tSec * 90f + i * 25f, 0f, 1f, 0f)
+                Matrix.scaleM(modelMatrix, 0, 0.42f * mp, 0.42f * mp, 0.42f * mp)
+                drawMesh(a.octahedronMesh, 0.2f, 0.1f, 0.05f, 1.45f * mp, 0.48f * mp, 0.10f)
+            } else {
+                // Floating amethyst power crystal
+                val bob = sin(tSec * 2.8f + d.spinPhase) * 0.26f
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, d.homeX, 1.45f + bob, d.homeZ)
+                Matrix.rotateM(modelMatrix, 0, tSec * 68f + d.spinPhase * 57f, 0f, 1f, 0f)
+                Matrix.scaleM(modelMatrix, 0, 1.15f, 1.75f, 1.15f)
+                drawMesh(
+                    a.octahedronMesh,
+                    0.78f + flash * 0.22f, 0.28f + flash * 0.6f, 1.0f,
+                    0.62f + flash * 0.9f, 0.20f + flash * 0.7f, 1.25f
+                )
+                // Grounded halo ring beneath crystal
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                GLES30.glDepthMask(false)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, d.homeX, 0.12f, d.homeZ)
+                Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
+                Matrix.scaleM(modelMatrix, 0, 2.3f, 2.3f, 1f)
+                drawMesh(a.haloRingMesh, 0f, 0f, 0f, 0.68f, 0.24f, 1.1f)
+                GLES30.glDepthMask(true)
+                GLES30.glDisable(GLES30.GL_BLEND)
+            }
+        }
+
+        // 4. Shifting lava fissure hazard strips (telegraph warning -> active bubbling lava)
+        val hzPhase = simulation.lavaHazardPhase
+        if (hzPhase > 0) {
+            val active = hzPhase == 2
+            val pulse = if (active) {
+                0.82f + 0.18f * sin(tSec * 12.0f)
+            } else {
+                0.45f + 0.55f * (0.5f + 0.5f * sin(tSec * 9.5f))
+            }
+            val angDeg = -simulation.lavaHazardAngle * 57.2958f
+            val width = if (active) 4.4f else 4.2f
+            val er = if (active) 1.55f * pulse else 1.05f * pulse
+            val eg = if (active) 0.34f * pulse else 0.42f * pulse
+            val eb = if (active) 0.05f else 0.08f
+
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            // Primary fissure strip across arena
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.rotateM(modelMatrix, 0, angDeg, 0f, 1f, 0f)
+            Matrix.translateM(modelMatrix, 0, 0f, if (active) 0.08f else 0.05f, 0f)
+            Matrix.scaleM(modelMatrix, 0, width, 0.06f, 45.0f)
+            drawMesh(a.sparkMesh, 0f, 0f, 0f, er, eg, eb)
+            // Secondary perpendicular strip during high-intensity waves
+            if (simulation.lavaHazardCross) {
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.rotateM(modelMatrix, 0, angDeg + 90f, 0f, 1f, 0f)
+                Matrix.translateM(modelMatrix, 0, 0f, if (active) 0.08f else 0.05f, 0f)
+                Matrix.scaleM(modelMatrix, 0, width, 0.06f, 45.0f)
+                drawMesh(a.sparkMesh, 0f, 0f, 0f, er, eg, eb)
+            }
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
     }
 
     private fun drawAbyssBackdrop(
@@ -587,6 +738,36 @@ class RetroGlRenderer(
         val runeR = if (chrono) 0.24f else if (anyBossEnraged) 1.35f else accentR * 1.15f
         val runeG = if (chrono) 0.92f else if (anyBossEnraged) 0.16f else accentG * 1.15f
         val runeB = if (chrono) 1.05f else if (anyBossEnraged) 0.24f else accentB * 1.25f
+
+        var bossActive = false
+        for (b in simulation.bosses) {
+            if (b.active) { bossActive = true; break }
+        }
+
+        // 0. Monumental Boss Temple archway & colonnade behind the north arena edge
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, -2.2f, -31.5f)
+        drawMesh(
+            a.templeArchMesh,
+            0.34f, 0.29f, 0.36f,
+            runeR * (if (bossActive) 0.20f else 0.06f),
+            runeG * (if (bossActive) 0.08f else 0.04f),
+            runeB * (if (bossActive) 0.10f else 0.05f)
+        )
+        // Glowing portal core & keystone rune inside the temple arch
+        val gatePulse = (if (bossActive) 0.95f else 0.42f) + 0.18f * sin(tSec * (if (bossActive) 4.4f else 1.8f))
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        GLES30.glDepthMask(false)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, 9.8f, -32.2f)
+        Matrix.rotateM(modelMatrix, 0, tSec * (if (bossActive) 22f else 6f), 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, 14.5f, 14.5f, 1.5f)
+        drawMesh(a.haloRingMesh, 0f, 0f, 0f, runeR * gatePulse, runeG * gatePulse * 0.72f, runeB * gatePulse * 0.78f)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
 
         // 1. Living pulsing rim braziers around the arena perimeter
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)

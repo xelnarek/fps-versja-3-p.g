@@ -12,9 +12,12 @@ import com.example.game.data.Difficulty
 import com.example.game.data.GameMode
 import com.example.game.data.GamePhase
 import com.example.game.data.GraphicsQuality
+import com.example.game.data.HeroClass
 import com.example.game.data.HudSnapshot
 import com.example.game.data.MedalTier
 import com.example.game.data.MetaUpgrade
+import com.example.game.data.RadarBlip
+import com.example.game.data.RelicNode
 import com.example.game.data.RunRecord
 import com.example.game.data.WeaponEvolutions
 import com.example.game.data.computeTotalGemMultiplier
@@ -326,6 +329,45 @@ class GameSimulation(
     @Volatile var selectedMode: GameMode = GameMode.SURVIVAL
     @Volatile var selectedDifficulty: Difficulty = Difficulty.NORMAL
     @Volatile var selectedCurses: Set<ArenaCurse> = emptySet()
+    @Volatile var selectedHeroClass: HeroClass = HeroClass.SHADOW_HUNTER
+    @Volatile var equippedRelics: Set<String> = emptySet()
+
+    // Active class/relic snapshot & mobility/hazard states
+    private var activeHeroClass: HeroClass = HeroClass.SHADOW_HUNTER
+    private var activeRelics: Set<String> = emptySet()
+    private var doubleJumpAvailable = true
+    private var killDashCooldown = 0f
+    private var killDashPulse = 0f
+    private var jumpPadCooldown = 0f
+    private var lastWishMag = 0f
+    private var propExplosionDepth = 0
+
+    // Interactive arena destructibles (6 magma barrels + 4 amethyst power crystals)
+    val destructibles: Array<DestructibleProp> = arrayOf(
+        DestructibleProp(isBarrel = true,  homeX =  6.2f, homeZ = -11.4f),
+        DestructibleProp(isBarrel = true,  homeX = -6.2f, homeZ = -11.4f),
+        DestructibleProp(isBarrel = true,  homeX =  6.2f, homeZ =  11.4f),
+        DestructibleProp(isBarrel = true,  homeX = -6.2f, homeZ =  11.4f),
+        DestructibleProp(isBarrel = true,  homeX = -11.8f, homeZ = -5.6f),
+        DestructibleProp(isBarrel = true,  homeX =  11.8f, homeZ =  5.6f),
+        DestructibleProp(isBarrel = false, homeX =  0.0f, homeZ = -6.8f),
+        DestructibleProp(isBarrel = false, homeX =  0.0f, homeZ =  6.8f),
+        DestructibleProp(isBarrel = false, homeX = -6.8f, homeZ =  0.0f),
+        DestructibleProp(isBarrel = false, homeX =  6.8f, homeZ =  0.0f)
+    )
+
+    // Shifting lava fissure hazard cycle (0=idle, 1=telegraph warning, 2=active lava)
+    var lavaHazardPhase = 0
+        private set
+    var lavaHazardAngle = 0.785f
+        private set
+    var lavaHazardCross = false
+        private set
+    private var lavaHazardTimer = 11.0f
+    private var lavaDamageTick = 0f
+    private val radarScratch = ArrayList<RadarBlip>(32)
+
+    private fun hasRelic(node: RelicNode): Boolean = node.name in activeRelics
 
     // Active run mode/difficulty/curse snapshot
     private var activeMode: GameMode = GameMode.SURVIVAL
@@ -664,17 +706,40 @@ class GameSimulation(
         peakTier = 1
         magnetActive = false
 
-        activeWeapon = WeaponMode.DAGGERS
-        lastSecondaryWeapon = WeaponMode.VOID_LANCE
+        activeHeroClass = selectedHeroClass
+        activeRelics = equippedRelics
+        activeWeapon = activeHeroClass.startingWeapon
+        lastSecondaryWeapon = if (activeWeapon == WeaponMode.VOID_LANCE) WeaponMode.REAPER_SCYTHE else WeaponMode.VOID_LANCE
         activePerks.clear()
         pendingPerkChoices = emptyList()
         lastPerkWave = 1
         perksTaken = 0
-        wardCharges = metaLevel(MetaUpgrade.SOUL_WARD)
+        wardCharges = metaLevel(MetaUpgrade.SOUL_WARD) + activeHeroClass.startingWards +
+            (if (hasRelic(RelicNode.ABYSS_CROWN)) 1 else 0)
         wardInvulnTimer = 0f
-        playerMaxHp = 100 + metaLevel(MetaUpgrade.BLOOD_VITALITY) * 25
+        playerMaxHp = 100 + metaLevel(MetaUpgrade.BLOOD_VITALITY) * 25 + activeHeroClass.hpBonus +
+            (if (hasRelic(RelicNode.EMBER_HEART)) 20 else 0)
         playerHp = playerMaxHp
         damageFlash = 0f
+        doubleJumpAvailable = true
+        killDashCooldown = 0f
+        killDashPulse = 0f
+        jumpPadCooldown = 0f
+        lastWishMag = 0f
+        propExplosionDepth = 0
+        lavaHazardPhase = 0
+        lavaHazardTimer = 11.0f
+        lavaHazardCross = false
+        lavaHazardAngle = 0.785f
+        lavaDamageTick = 0f
+        for (i in destructibles.indices) {
+            val d = destructibles[i]
+            d.active = true
+            d.hp = d.maxHp
+            d.respawnTimer = 0f
+            d.hitFlash = 0f
+            d.spinPhase = i * 0.9f
+        }
         gemsBankedForCurrentRun = false
         overdriveRemaining = 0f
         timeRiftRemaining = 0f
@@ -880,6 +945,9 @@ class GameSimulation(
         if (bloodTideRemaining > 0f) bloodTideRemaining = (bloodTideRemaining - realDt).coerceAtLeast(0f)
         if (frostSlowRemaining > 0f) frostSlowRemaining = (frostSlowRemaining - realDt).coerceAtLeast(0f)
         if (grenadeCooldown > 0f) grenadeCooldown = (grenadeCooldown - realDt).coerceAtLeast(0f)
+        if (killDashCooldown > 0f) killDashCooldown = (killDashCooldown - realDt).coerceAtLeast(0f)
+        if (jumpPadCooldown > 0f) jumpPadCooldown = (jumpPadCooldown - realDt).coerceAtLeast(0f)
+        killDashPulse = (killDashPulse - realDt * 2.8f).coerceAtLeast(0f)
         chronoFlash = (chronoFlash - realDt * 2.2f).coerceAtLeast(0f)
         damageFlash = (damageFlash - realDt * 2.8f).coerceAtLeast(0f)
         powerUpBannerPulse = (powerUpBannerPulse - realDt * 0.72f).coerceAtLeast(0f)
@@ -971,6 +1039,7 @@ class GameSimulation(
         updateShockwaves(enemyDt)
         updateLaserBeams(enemyDt)
         updatePowerUps(dt)
+        updateDestructiblesAndLava(dt)
         updateGems(dt)
         updateSparks(dt)
         updateAbyssEmbers(realDt)
@@ -1096,10 +1165,12 @@ class GameSimulation(
         val hasteBonus = metaLevel(MetaUpgrade.HASTE_RUNES) * 0.07f
         val surgeSpeed = if (activeArenaEvent == ArenaEventType.BLOOD_SURGE) 0.22f else 0f
         val tideSpeed = if (bloodTideRemaining > 0f) metaLevel(MetaUpgrade.BLOOD_TIDE) * 0.08f + 0.12f else 0f
+        val relicSpeed = if (hasRelic(RelicNode.MOMENTUM_RUNE)) 0.10f else 0f
         val frostMult = if (frostSlowRemaining > 0f) 0.62f else 1.0f
-        val speedMult = (1f + perkCount(PerkType.STRAFE_PHANTOM) * 0.22f + hasteBonus + surgeSpeed + tideSpeed) * frostMult
+        val speedMult = (1f + perkCount(PerkType.STRAFE_PHANTOM) * 0.22f + hasteBonus + surgeSpeed + tideSpeed + activeHeroClass.speedBonus + relicSpeed) * frostMult
         val wishSpeed = wishMag.coerceAtMost(1f) * 11.4f * speedMult
         val wasGrounded = grounded
+        lastWishMag = wishMag
 
         if (frameInput.dodgeRequested && dodgeCooldown <= 0f) {
             triggerChronoDodgeAttempt(wishMag)
@@ -1123,7 +1194,7 @@ class GameSimulation(
             playerVel.y -= 24.0f * gravMult * dt
         }
 
-        // Jump buffer + coyote time
+        // Jump buffer + coyote time + Double Jump with Energy Shockwave
         if (jumpBufferTimer > 0f && coyoteTimer > 0f) {
             val jumpMult = (1f + metaLevel(MetaUpgrade.HASTE_RUNES) * 0.03f) *
                 (if (activeArenaEvent == ArenaEventType.LOW_GRAVITY_RIFT) 1.12f else 1.0f)
@@ -1131,6 +1202,29 @@ class GameSimulation(
             grounded = false
             jumpBufferTimer = 0f
             coyoteTimer = 0f
+        } else if (frameInput.jumpRequested && !grounded && coyoteTimer <= 0f && doubleJumpAvailable) {
+            doubleJumpAvailable = false
+            jumpBufferTimer = 0f
+            playerVel.y = 10.4f
+            if (wishMag > 0.1f) {
+                playerVel.x += wishDir.x * 2.8f
+                playerVel.z += wishDir.z * 2.8f
+            }
+            val waveR = if (hasRelic(RelicNode.BLOOD_CHALICE)) 7.8f else 6.2f
+            spawnShockwave(playerPos.x, playerPos.z, maxRadius = waveR, speed = 18.5f, r = 0.22f, g = 0.96f, b = 1.0f, damage = 3.2f, isPlayerOwned = true)
+            spawnBurst(playerPos.x, playerPos.y - 1.35f, playerPos.z, 12, 0.24f, 0.96f, 1.0f, 8.2f)
+            for (eb in enemyBolts) {
+                if (eb.active) {
+                    val dx = eb.pos.x - playerPos.x
+                    val dz = eb.pos.z - playerPos.z
+                    if (dx * dx + dz * dz <= waveR * waveR) eb.active = false
+                }
+            }
+            if (hasRelic(RelicNode.BLOOD_CHALICE) || activeHeroClass == HeroClass.REAPER_KNIGHT) {
+                healPlayer(2)
+            }
+            audio.playLevelUpChord(1)
+            haptics?.dash()
         }
 
         playerPos.x += playerVel.x * dt
@@ -1150,6 +1244,7 @@ class GameSimulation(
             playerPos.y = GameConstants.PLAYER_EYE_HEIGHT
             playerVel.y = 0f
             grounded = true
+            doubleJumpAvailable = true
         } else if (!onDisk || playerPos.y > GameConstants.PLAYER_EYE_HEIGHT + 0.05f) {
             grounded = false
         }
@@ -1167,6 +1262,7 @@ class GameSimulation(
                 playerPos.y = p.height + GameConstants.PLAYER_EYE_HEIGHT
                 playerVel.y = 0f
                 grounded = true
+                doubleJumpAvailable = true
                 continue
             }
             val blockR = p.radius + 0.54f
@@ -1180,6 +1276,42 @@ class GameSimulation(
                 if (vn < 0f) {
                     playerVel.x -= vn * nx
                     playerVel.z -= vn * nz
+                }
+            }
+        }
+
+        // Elevated sniper platforms (standable top surface at y = 3.1f)
+        for (pl in GameConstants.ELEVATED_PLATFORMS) {
+            val dx = kotlin.math.abs(playerPos.x - pl.x)
+            val dz = kotlin.math.abs(playerPos.z - pl.z)
+            if (dx <= pl.halfW + 0.25f && dz <= pl.halfD + 0.25f && playerVel.y <= 0f &&
+                feetY >= pl.topY - 0.65f && feetY <= pl.topY + 0.24f
+            ) {
+                playerPos.y = pl.topY + GameConstants.PLAYER_EYE_HEIGHT
+                playerVel.y = 0f
+                grounded = true
+                doubleJumpAvailable = true
+                break
+            }
+        }
+
+        // Jump pads launching player smoothly toward elevated platforms
+        if (jumpPadCooldown <= 0f && feetY <= 0.65f) {
+            for (jp in GameConstants.JUMP_PADS) {
+                val dx = playerPos.x - jp.x
+                val dz = playerPos.z - jp.z
+                if (dx * dx + dz * dz <= jp.radius * jp.radius) {
+                    playerVel.y = jp.launchVy
+                    playerVel.x = playerVel.x * 0.45f + jp.pushX
+                    playerVel.z = playerVel.z * 0.45f + jp.pushZ
+                    grounded = false
+                    doubleJumpAvailable = true
+                    jumpPadCooldown = 0.55f
+                    cameraShake = maxOf(cameraShake, 0.16f)
+                    spawnBurst(jp.x, 0.45f, jp.z, 14, 0.22f, 0.96f, 1.0f, 8.8f)
+                    audio.playLevelUpChord(2)
+                    haptics?.dash()
+                    break
                 }
             }
         }
@@ -1222,7 +1354,14 @@ class GameSimulation(
 
         val catMult = 1f + metaLevel(MetaUpgrade.EXECUTION_CATALYST) * 0.20f
         val counterMult = if (chronoCounterRemaining > 0f) 1.50f * catMult else 1.0f
-        val dmgMult = (1f + perkCount(PerkType.PIERCING_SIGIL) * 0.35f + metaLevel(MetaUpgrade.DAGGER_FORGE) * 0.10f) * counterMult
+        val relicDmg = (if (hasRelic(RelicNode.HUNTER_EYE)) 0.15f else 0f) +
+            (if (hasRelic(RelicNode.DOOM_SIGIL) && isWeaponEvolved(activeWeapon)) 0.15f else 0f)
+        val classWeaponBonus = when (activeWeapon) {
+            WeaponMode.GRENADE_LAUNCHER -> activeHeroClass.aoeDmgBonus
+            WeaponMode.VOID_LANCE -> activeHeroClass.critDmgBonus
+            else -> 0f
+        }
+        val dmgMult = (1f + perkCount(PerkType.PIERCING_SIGIL) * 0.35f + metaLevel(MetaUpgrade.DAGGER_FORGE) * 0.10f + relicDmg + classWeaponBonus) * counterMult
 
         when (activeWeapon) {
             WeaponMode.DAGGERS -> {
@@ -1749,6 +1888,27 @@ class GameSimulation(
                 }
             }
             if (hitPillar) continue
+
+            // Destructible magma barrels & amethyst power crystals
+            var hitProp = false
+            for (i in destructibles.indices) {
+                val prop = destructibles[i]
+                if (!prop.active) continue
+                if (d.pos.y >= 0f && d.pos.y <= 2.65f) {
+                    val pdx = d.pos.x - prop.homeX
+                    val pdz = d.pos.z - prop.homeZ
+                    val pr = prop.radius + d.hitRadius * 0.6f
+                    if (pdx * pdx + pdz * pdz <= pr * pr) {
+                        damageDestructibleProp(prop, d.damage)
+                        hitProp = true
+                        if (consumeHitOrPierce(d)) {
+                            d.active = false
+                        }
+                        break
+                    }
+                }
+            }
+            if (hitProp && !d.active) continue
 
             if (checkDaggerCollisions(d)) {
                 d.active = false
@@ -2749,6 +2909,19 @@ class GameSimulation(
     private fun applyPlayerAoEDamage(cx: Float, cy: Float, cz: Float, radius: Float, damage: Float) {
         val rSq = radius * radius
         val center = tmpVec.set(cx, cy, cz)
+        if (propExplosionDepth < 2) {
+            propExplosionDepth++
+            for (i in destructibles.indices) {
+                val prop = destructibles[i]
+                if (!prop.active) continue
+                val pdx = prop.homeX - cx
+                val pdz = prop.homeZ - cz
+                if (pdx * pdx + pdz * pdz <= rSq) {
+                    damageDestructibleProp(prop, damage)
+                }
+            }
+            propExplosionDepth--
+        }
         tacticalSystem.applyExplosionDamage(cx, cy, cz, radius, damage)
         for (sk in skulls1) {
             if (sk.active && sk.pos.distanceSqTo(center) <= rSq) {
@@ -4006,8 +4179,13 @@ class GameSimulation(
         ).coerceIn(0f, 1f)
         val audioTScale = if (chronoActiveRemaining > 0f) 0.42f else if (timeRiftRemaining > 0f) 0.68f else 1.0f
 
+        var maxBossPhase = 0
+        for (b in tacticalSystem.bosses) {
+            if (b.active && b.phase > maxBossPhase) maxBossPhase = b.phase
+        }
         audio.updateThreatLoops(skG, skP, sqG, sqP, ceG, ceP, rushG, rushP, rushD)
         audio.updateAmbient(ambInt, hbInt, criticalHp = critHp, bossChoir = bossChoir, timeScale = audioTScale)
+        audio.updateMusicState(ambInt, spawnDirector.currentWave, comboCount, maxBossPhase)
     }
 
     private fun currentRunScore(): Int = com.example.game.data.computeRunScore(
@@ -4137,7 +4315,8 @@ class GameSimulation(
         val idx = activeWeapon.ordinal
         weaponKillCounts[idx]++
         val evoDef = WeaponEvolutions.forWeapon(activeWeapon)
-        if (!isWeaponEvolved(activeWeapon) && weaponKillCounts[idx] >= evoDef.killThreshold) {
+        val evoThreshold = (evoDef.killThreshold - (if (hasRelic(RelicNode.DOOM_SIGIL)) 2 else 0)).coerceAtLeast(3)
+        if (!isWeaponEvolved(activeWeapon) && weaponKillCounts[idx] >= evoThreshold) {
             evolvedWeaponMask = evolvedWeaponMask or (1 shl idx)
             levelUpFlash = 1.0f
             powerUpBanner = "EWOLUCJA: ${evoDef.evolvedName}!"
@@ -4148,6 +4327,15 @@ class GameSimulation(
             if (activeWeapon == WeaponMode.REAPER_SCYTHE) {
                 healPlayer(12)
             }
+        }
+        // Auto Kill-Dash in movement direction on kill
+        if (lastWishMag > 0.1f && killDashCooldown <= 0f) {
+            val dashBoost = 10.6f * (1f + activeHeroClass.killDashBonus + (if (hasRelic(RelicNode.MOMENTUM_RUNE)) 0.22f else 0f))
+            playerVel.x += wishDir.x * dashBoost
+            playerVel.z += wishDir.z * dashBoost
+            killDashCooldown = 1.15f
+            killDashPulse = 1.0f
+            spawnBurst(playerPos.x, playerPos.y - 0.65f, playerPos.z, 8, 0.22f, 0.94f, 1.0f, 7.0f)
         }
         if (chronoCounterRemaining > 0f && !isSynergyOnCooldown()) {
             spawnShockwave(playerPos.x, playerPos.z, maxRadius = 6.2f, speed = 17f, r = 0.22f, g = 0.94f, b = 1.0f, damage = 4.2f, isPlayerOwned = true)
@@ -4164,6 +4352,85 @@ class GameSimulation(
         }
     }
 
+    private fun damageDestructibleProp(prop: DestructibleProp, amount: Float) {
+        if (!prop.active) return
+        prop.hp -= amount
+        prop.hitFlash = 1.0f
+        if (prop.hp > 0f) return
+        prop.active = false
+        prop.respawnTimer = if (prop.isBarrel) 18.0f else 22.0f
+        if (prop.isBarrel) {
+            val blastBonus = 1f + activeHeroClass.aoeDmgBonus + (if (hasRelic(RelicNode.EMBER_HEART)) 0.25f else 0f)
+            val blastDmg = 14.5f * blastBonus
+            audio.playGrenadeBlast(prop.homeX, 1.0f, prop.homeZ, isCluster = false)
+            haptics?.grenadeBlast(isCluster = false)
+            cameraShake = (cameraShake + 0.36f).coerceAtMost(0.9f)
+            spawnBurst(prop.homeX, 1.0f, prop.homeZ, 26, 1.0f, 0.38f, 0.08f, 13.5f)
+            spawnImpactRing(prop.homeX, 0.35f, prop.homeZ, 1.0f, 0.45f, 0.12f, 1.8f, 0.42f)
+            spawnShockwave(prop.homeX, prop.homeZ, maxRadius = 7.4f, speed = 18.0f, r = 1.0f, g = 0.42f, b = 0.08f, damage = 0f, isPlayerOwned = true)
+            applyPlayerAoEDamage(prop.homeX, 1.0f, prop.homeZ, 6.8f, blastDmg)
+        } else {
+            // Amethyst power crystal drops 3 blood gems + brief speed/overdrive pulse
+            audio.playLevelUpChord(3)
+            spawnBurst(prop.homeX, 1.35f, prop.homeZ, 18, 0.80f, 0.30f, 1.0f, 9.5f)
+            dropGems(prop.homeX, 1.35f, prop.homeZ, 3)
+            overdriveRemaining = maxOf(overdriveRemaining, 3.6f)
+            powerUpBanner = "KRYSZTAŁ MOCY!"
+            powerUpBannerPulse = 1.05f
+        }
+    }
+
+    private fun updateDestructiblesAndLava(dt: Float) {
+        for (i in destructibles.indices) {
+            val d = destructibles[i]
+            if (d.hitFlash > 0f) d.hitFlash = (d.hitFlash - dt * 5.0f).coerceAtLeast(0f)
+            if (!d.active) {
+                d.respawnTimer -= dt
+                if (d.respawnTimer <= 0f) {
+                    d.active = true
+                    d.hp = d.maxHp
+                    d.hitFlash = 0.8f
+                    spawnBurst(d.homeX, 1.0f, d.homeZ, 8, if (d.isBarrel) 1f else 0.78f, if (d.isBarrel) 0.4f else 0.28f, if (d.isBarrel) 0.1f else 1f, 4.8f)
+                }
+            }
+        }
+
+        // Cyclical lava fissure hazard: idle -> 3.8s orange telegraph -> 6.0s active lava
+        if (lavaDamageTick > 0f) lavaDamageTick = (lavaDamageTick - dt).coerceAtLeast(0f)
+        lavaHazardTimer -= dt
+        when (lavaHazardPhase) {
+            0 -> if (lavaHazardTimer <= 0f) {
+                lavaHazardPhase = 1
+                lavaHazardTimer = 3.8f
+                lavaHazardAngle = rng.nextFloat() * PI.toFloat()
+                lavaHazardCross = spawnDirector.currentWave >= 3
+            }
+            1 -> if (lavaHazardTimer <= 0f) {
+                lavaHazardPhase = 2
+                lavaHazardTimer = 6.0f
+                audio.playGrenadeBlast(0f, 0.4f, 0f, isCluster = true)
+            }
+            else -> {
+                val feetY = playerPos.y - GameConstants.PLAYER_EYE_HEIGHT
+                if (feetY <= 0.45f && lavaDamageTick <= 0f) {
+                    val ca = cos(lavaHazardAngle)
+                    val sa = sin(lavaHazardAngle)
+                    val perpDist1 = kotlin.math.abs(playerPos.x * ca - playerPos.z * sa)
+                    val perpDist2 = if (lavaHazardCross) kotlin.math.abs(playerPos.x * sa + playerPos.z * ca) else 999f
+                    if (perpDist1 <= 2.15f || perpDist2 <= 2.15f) {
+                        lavaDamageTick = 0.85f
+                        hasLastHitPos = false
+                        triggerDeath(DeathReason.ENEMY, DeathCause.LAVA_FISSURE)
+                    }
+                }
+                if (lavaHazardTimer <= 0f) {
+                    lavaHazardPhase = 0
+                    lavaHazardTimer = (14.5f - spawnDirector.currentWave * 0.45f).coerceAtLeast(8.5f)
+                }
+            }
+        }
+    }
+
     private fun isWeaponEvolved(mode: WeaponMode): Boolean =
         (evolvedWeaponMask and (1 shl mode.ordinal)) != 0
 
@@ -4177,8 +4444,9 @@ class GameSimulation(
 
     private fun onEnemyKilledCommon(kindName: String, x: Float, y: Float, z: Float) {
         runBestiaryDelta[kindName] = (runBestiaryDelta[kindName] ?: 0) + 1
-        if (isWeaponEvolved(WeaponMode.REAPER_SCYTHE) && activeWeapon == WeaponMode.REAPER_SCYTHE) {
-            healPlayer(4)
+        if (activeWeapon == WeaponMode.REAPER_SCYTHE) {
+            val heal = (if (isWeaponEvolved(WeaponMode.REAPER_SCYTHE)) 4 else 0) + activeHeroClass.lifestealOnMelee
+            if (heal > 0) healPlayer(heal)
         }
     }
 
@@ -4576,7 +4844,54 @@ class GameSimulation(
             runChronoDodges = runChronoDodges,
             runSynergyTriggers = runSynergyTriggers,
             runBossesDefeated = bossKills,
-            runFinishedToken = runFinishedToken
+            runFinishedToken = runFinishedToken,
+            radarBlips = buildRadarBlips(),
+            doubleJumpReady = doubleJumpAvailable,
+            lavaHazardActive = lavaHazardPhase == 2,
+            lavaHazardWarning = lavaHazardPhase == 1,
+            activeHeroLabel = activeHeroClass.shortLabel,
+            killDashPulse = killDashPulse,
+            playerYawRad = yaw
         )
+    }
+
+    private fun buildRadarBlips(): List<RadarBlip> {
+        if (phase != GamePhase.PLAYING) return emptyList()
+        radarScratch.clear()
+        val maxRange = 26f
+        val invR = 1f / maxRange
+        fun pushBlip(wx: Float, wz: Float, kind: Int) {
+            if (radarScratch.size >= 28) return
+            val dx = wx - playerPos.x
+            val dz = wz - playerPos.z
+            val fwd = dx * forwardFlat.x + dz * forwardFlat.z
+            val rgt = dx * rightFlat.x + dz * rightFlat.z
+            var nx = rgt * invR
+            var nz = -fwd * invR
+            val dSq = nx * nx + nz * nz
+            if (dSq > 1f) {
+                val invD = 1f / sqrt(dSq)
+                nx *= invD
+                nz *= invD
+            }
+            radarScratch.add(RadarBlip(nx, nz, kind))
+        }
+        // Priority order: Boss -> Enemies -> Jump Pads -> Barrels/Crystals -> Gems
+        for (b in tacticalSystem.bosses) if (b.active) pushBlip(b.pos.x, b.pos.z, 1)
+        for (ab in abominations) if (ab.active) pushBlip(ab.pos.x, ab.pos.z, 1)
+        for (kn in tacticalSystem.knights) if (kn.active) pushBlip(kn.pos.x, kn.pos.z, 0)
+        for (gl in tacticalSystem.golems) if (gl.active) pushBlip(gl.pos.x, gl.pos.z, 0)
+        for (ar in tacticalSystem.archons) if (ar.active) pushBlip(ar.pos.x, ar.pos.z, 0)
+        for (sq in squids) if (sq.active) pushBlip(sq.pos.x, sq.pos.z, 0)
+        for (sk in skulls2) if (sk.active) pushBlip(sk.pos.x, sk.pos.z, 0)
+        for (sk in skulls1) if (sk.active) pushBlip(sk.pos.x, sk.pos.z, 0)
+        for (cu in cultists) if (cu.active) pushBlip(cu.pos.x, cu.pos.z, 0)
+        for (k in tacticalSystem.kamikazes) if (k.active) pushBlip(k.pos.x, k.pos.z, 0)
+        for (lp in tacticalSystem.leapers) if (lp.active) pushBlip(lp.pos.x, lp.pos.z, 0)
+        for (nc in tacticalSystem.necros) if (nc.active) pushBlip(nc.pos.x, nc.pos.z, 0)
+        for (jp in GameConstants.JUMP_PADS) pushBlip(jp.x, jp.z, 5)
+        for (d in destructibles) if (d.active) pushBlip(d.homeX, d.homeZ, if (d.isBarrel) 3 else 4)
+        for (g in gems) if (g.active) pushBlip(g.pos.x, g.pos.z, 2)
+        return ArrayList(radarScratch)
     }
 }

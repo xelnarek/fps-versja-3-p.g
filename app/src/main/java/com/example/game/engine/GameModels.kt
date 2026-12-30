@@ -50,6 +50,55 @@ object GameConstants {
         ArenaPillar(x =  8.2f, z = -8.2f, radius = 1.25f, height = 1.65f),
         ArenaPillar(x = -8.2f, z = -8.2f, radius = 1.25f, height = 1.65f)
     )
+
+    // Interactive jump pads launching player onto elevated sniper platforms
+    val JUMP_PADS: Array<JumpPadDef> = arrayOf(
+        JumpPadDef(x =  0.0f, z = -13.2f, radius = 1.45f, launchVy = 13.6f, pushX =  0.0f, pushZ = -4.2f),
+        JumpPadDef(x =  0.0f, z =  13.2f, radius = 1.45f, launchVy = 13.6f, pushX =  0.0f, pushZ =  4.2f),
+        JumpPadDef(x = -13.2f, z =  0.0f, radius = 1.45f, launchVy = 13.6f, pushX = -4.2f, pushZ =  0.0f),
+        JumpPadDef(x =  13.2f, z =  0.0f, radius = 1.45f, launchVy = 13.6f, pushX =  4.2f, pushZ =  0.0f)
+    )
+
+    // Elevated standable stone platforms overlooking the arena
+    val ELEVATED_PLATFORMS: Array<ElevatedPlatformDef> = arrayOf(
+        ElevatedPlatformDef(x =   0.0f, z = -17.8f, halfW = 3.2f, halfD = 2.4f, topY = 3.1f),
+        ElevatedPlatformDef(x =   0.0f, z =  17.8f, halfW = 3.2f, halfD = 2.4f, topY = 3.1f),
+        ElevatedPlatformDef(x = -17.8f, z =   0.0f, halfW = 2.4f, halfD = 3.2f, topY = 3.1f),
+        ElevatedPlatformDef(x =  17.8f, z =   0.0f, halfW = 2.4f, halfD = 3.2f, topY = 3.1f)
+    )
+
+    const val MAX_DESTRUCTIBLES = 10
+}
+
+data class JumpPadDef(
+    val x: Float,
+    val z: Float,
+    val radius: Float,
+    val launchVy: Float,
+    val pushX: Float,
+    val pushZ: Float
+)
+
+data class ElevatedPlatformDef(
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
+    val topY: Float
+)
+
+class DestructibleProp(
+    val isBarrel: Boolean,
+    val homeX: Float,
+    val homeZ: Float
+) {
+    var active = true
+    var hp = if (isBarrel) 2.5f else 2.0f
+    var maxHp = hp
+    var respawnTimer = 0f
+    var hitFlash = 0f
+    var spinPhase = 0f
+    val radius = if (isBarrel) 0.92f else 0.78f
 }
 
 data class ArenaPillar(
@@ -118,7 +167,8 @@ enum class DeathCause(val displayName: String) {
     RUNIC_GOLEM("RUNICZNY GOLEM"),
     LASER_ARCHON("ARCHONT LASEROWY"),
     SHOCKWAVE("FALA UDERZENIOWA"),
-    LASER_BEAM("WIĄZKA OTCHŁANI")
+    LASER_BEAM("WIĄZKA OTCHŁANI"),
+    LAVA_FISSURE("SZCZELINA LAWY")
 }
 
 enum class ElementalAffix(

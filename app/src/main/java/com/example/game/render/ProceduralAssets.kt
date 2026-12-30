@@ -181,6 +181,10 @@ class ProceduralAssets {
     val grenadeMesh: GlMesh
     val abyssMonolithMesh: GlMesh
     val brazierMesh: GlMesh
+    val jumpPadMesh: GlMesh
+    val elevatedPlatformMesh: GlMesh
+    val barrelMesh: GlMesh
+    val templeArchMesh: GlMesh
 
     val stoneTextureId: Int
     val boneTextureId: Int
@@ -228,6 +232,10 @@ class ProceduralAssets {
         grenadeMesh = buildGrenadeMesh()
         abyssMonolithMesh = buildAbyssMonolithMesh()
         brazierMesh = buildBrazierMesh()
+        jumpPadMesh = buildJumpPadMesh()
+        elevatedPlatformMesh = buildElevatedPlatformMesh()
+        barrelMesh = buildBarrelMesh()
+        templeArchMesh = buildTempleArchMesh()
 
         stoneTextureId = createStoneTexture()
         boneTextureId = createBoneTexture()
@@ -276,6 +284,10 @@ class ProceduralAssets {
         grenadeMesh.release()
         abyssMonolithMesh.release()
         brazierMesh.release()
+        jumpPadMesh.release()
+        elevatedPlatformMesh.release()
+        barrelMesh.release()
+        templeArchMesh.release()
         try {
             GLES30.glDeleteTextures(3, intArrayOf(stoneTextureId, boneTextureId, whiteTextureId), 0)
         } catch (_: Throwable) {}
@@ -658,6 +670,72 @@ class ProceduralAssets {
         mb.box(0.56f, 2.02f, -0.56f, 0.16f, 0.52f, 0.16f)
         mb.box(-0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
         mb.box(0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
+        return mb.build()
+    }
+
+    private fun buildJumpPadMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Low beveled launch plinth + 4 corner braces
+        mb.box(0f, 0.08f, 0f, 2.45f, 0.16f, 2.45f)
+        mb.box(0f, 0.18f, 0f, 1.85f, 0.08f, 1.85f)
+        mb.box(-1.05f, 0.22f, -1.05f, 0.34f, 0.22f, 0.34f)
+        mb.box(1.05f, 0.22f, -1.05f, 0.34f, 0.22f, 0.34f)
+        mb.box(-1.05f, 0.22f, 1.05f, 0.34f, 0.22f, 0.34f)
+        mb.box(1.05f, 0.22f, 1.05f, 0.34f, 0.22f, 0.34f)
+        return mb.build()
+    }
+
+    private fun buildElevatedPlatformMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Unit slab (scaled per platform): top surface at y = 1.0
+        mb.box(0f, 0.86f, 0f, 2.0f, 0.28f, 2.0f)
+        mb.box(0f, 0.62f, 0f, 1.72f, 0.24f, 1.72f)
+        // Four sturdy support pillars anchoring down into the stone floor
+        mb.box(-0.76f, 0.30f, -0.76f, 0.28f, 0.62f, 0.28f)
+        mb.box(0.76f, 0.30f, -0.76f, 0.28f, 0.62f, 0.28f)
+        mb.box(-0.76f, 0.30f, 0.76f, 0.28f, 0.62f, 0.28f)
+        mb.box(0.76f, 0.30f, 0.76f, 0.28f, 0.62f, 0.28f)
+        return mb.build()
+    }
+
+    private fun buildBarrelMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Bulged magma barrel with thick lower/upper stone-iron hoops
+        mb.box(0f, 0.78f, 0f, 1.05f, 1.56f, 1.05f)
+        mb.box(0f, 0.78f, 0f, 1.24f, 1.02f, 0.86f)
+        mb.box(0f, 0.78f, 0f, 0.86f, 1.02f, 1.24f)
+        // Hoops and lid rim
+        mb.box(0f, 0.24f, 0f, 1.22f, 0.16f, 1.22f)
+        mb.box(0f, 1.32f, 0f, 1.22f, 0.16f, 1.22f)
+        mb.box(0f, 1.62f, 0f, 0.62f, 0.14f, 0.62f)
+        return mb.build()
+    }
+
+    private fun buildTempleArchMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Monumental gothic/infernal boss temple gateway & side colonnade pillars
+        // Inner grand arch piers
+        mb.box(-8.5f, 10.5f, 0f, 3.8f, 21f, 3.8f)
+        mb.box(8.5f, 10.5f, 0f, 3.8f, 21f, 3.8f)
+        // Stepped pier bases & capitals
+        mb.box(-8.5f, 1.4f, 0f, 5.2f, 2.8f, 5.2f)
+        mb.box(8.5f, 1.4f, 0f, 5.2f, 2.8f, 5.2f)
+        mb.box(-8.5f, 20.6f, 0f, 5.0f, 1.6f, 5.0f)
+        mb.box(8.5f, 20.6f, 0f, 5.0f, 1.6f, 5.0f)
+        // Heavy stepped lintel & pointed gothic crown spanning the portal
+        mb.box(0f, 22.8f, 0f, 23.0f, 2.8f, 4.2f)
+        mb.box(-5.2f, 25.6f, 0f, 7.6f, 2.6f, 3.6f)
+        mb.box(5.2f, 25.6f, 0f, 7.6f, 2.6f, 3.6f)
+        mb.box(0f, 28.4f, 0f, 10.4f, 3.2f, 3.2f)
+        mb.box(0f, 32.2f, 0f, 3.2f, 5.6f, 2.8f)
+        // Flanking colonnade spires extending left and right
+        mb.box(-17.0f, 7.5f, 2.2f, 2.6f, 15f, 2.6f)
+        mb.box(17.0f, 7.5f, 2.2f, 2.6f, 15f, 2.6f)
+        mb.box(-24.2f, 5.6f, 4.8f, 2.2f, 11.2f, 2.2f)
+        mb.box(24.2f, 5.6f, 4.8f, 2.2f, 11.2f, 2.2f)
+        // Connecting colonnade beams
+        mb.box(-12.8f, 14.5f, 1.1f, 8.6f, 1.6f, 2.4f)
+        mb.box(12.8f, 14.5f, 1.1f, 8.6f, 1.6f, 2.4f)
         return mb.build()
     }
 

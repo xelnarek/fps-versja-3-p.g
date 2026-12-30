@@ -198,4 +198,23 @@
     <string name="settings_aim_assist">AIM ASSIST</string>
     <string name="hud_evo_badge">EWOLUCJA</string>
     <string name="hud_fps_label">FPS</string>
+    <string name="title_btn_loadout">KLASA I RELIKTY</string>
+    <string name="loadout_title">KLASA BOHATERA · RELIKTY</string>
+    <string name="loadout_tab_classes">KLASY</string>
+    <string name="loadout_tab_relics">DRZEWKO RELIKTÓW</string>
+    <string name="loadout_equip">WYBIERZ</string>
+    <string name="loadout_equipped">AKTYWNA</string>
+    <string name="loadout_unlock">ODBLOKUJ</string>
+    <string name="loadout_locked_parent">WYMAGA POPRZEDN.</string>
+    <string name="loadout_slots_hint">Aktywne relikty startowe (maks. 3 naraz)</string>
+    <string name="loadout_close">ZAMKNIJ</string>
+    <string name="loadout_active">AKTYWNA</string>
+    <string name="loadout_equipped_count">AKTYWNE RELIKTY: %1$d / 3</string>
+    <string name="loadout_unequip">ZDEJMIJ</string>
+    <string name="loadout_locked">ZABLOK.</string>
+    <string name="hud_lava_warn">SZCZELINA LAWY!</string>
+    <string name="hud_lava_active">LAWA AKTYWNA — SKACZ!</string>
+    <string name="hud_radar_label">RADAR</string>
+    <string name="hud_djump_ready">2× SKOK</string>
+    <string name="toast_ach_prefix">OSIĄGNIĘCIE</string>
 </resources>

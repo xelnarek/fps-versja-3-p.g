@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.data.DamageDirectionMarker
+import com.example.game.data.LiveToast
+import com.example.game.data.RadarBlip
 import com.example.game.data.RunRank
 import com.example.game.data.ThreatMarker
 import com.example.ui.theme.AbyssBlack
@@ -924,5 +926,130 @@ fun WeaponEvolutionBadge(
     }
 }
 
+@Composable
+fun CompactMiniradar(
+    blips: List<RadarBlip>,
+    lavaWarning: Boolean,
+    lavaActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val rimColor = when {
+        lavaActive -> Color(0xFFFF4D1A)
+        lavaWarning -> InfernalGold
+        else -> InfernalEmber.copy(alpha = 0.65f)
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.testTag("hud_miniradar")
+    ) {
+        Box(
+            modifier = Modifier
+                .size(90.dp)
+                .background(AbyssBlack.copy(alpha = 0.68f), RoundedCornerShape(45.dp))
+                .border(1.5.dp, rimColor, RoundedCornerShape(45.dp))
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val rad = size.width * 0.44f
+                // Inner range ring + crosshair guides
+                drawCircle(
+                    color = BoneIvory.copy(alpha = 0.14f),
+                    radius = rad * 0.52f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawLine(
+                    color = BoneIvory.copy(alpha = 0.12f),
+                    start = Offset(cx - rad, cy),
+                    end = Offset(cx + rad, cy),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = BoneIvory.copy(alpha = 0.12f),
+                    start = Offset(cx, cy - rad),
+                    end = Offset(cx, cy + rad),
+                    strokeWidth = 1.dp.toPx()
+                )
 
+                // Radar blips: 0=enemy, 1=boss, 2=gem, 3=barrel, 4=crystal, 5=jumpPad
+                for (b in blips) {
+                    val bx = cx + b.normX * rad
+                    val by = cy + b.normZ * rad
+                    val (c, rDp) = when (b.kind) {
+                        1 -> Color(0xFFFF2442) to 4.4f
+                        2 -> BloodGem.copy(alpha = 0.9f) to 2.2f
+                        3 -> Color(0xFFFF8824) to 2.8f
+                        4 -> HomingViolet to 2.9f
+                        5 -> Color(0xFF33E2FF) to 2.7f
+                        else -> Color(0xFFFF4D3B) to 2.6f
+                    }
+                    drawCircle(color = c, radius = rDp.dp.toPx(), center = Offset(bx, by))
+                }
 
+                // Player center forward triangle
+                val arrow = Path().apply {
+                    moveTo(cx, cy - 5.dp.toPx())
+                    lineTo(cx - 3.6.dp.toPx(), cy + 3.6.dp.toPx())
+                    lineTo(cx + 3.6.dp.toPx(), cy + 3.6.dp.toPx())
+                    close()
+                }
+                drawPath(path = arrow, color = BoneIvory, style = Fill)
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveToastBanner(
+    toast: LiveToast?,
+    modifier: Modifier = Modifier
+) {
+    if (toast == null) return
+    val accent = Color(toast.accentHex)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .background(AbyssBlack.copy(alpha = 0.90f), RoundedCornerShape(3.dp))
+            .border(1.5.dp, accent, RoundedCornerShape(3.dp))
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag("hud_live_toast")
+    ) {
+        Text(
+            text = toast.title,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp
+            ),
+            color = accent
+        )
+        Text(
+            text = toast.subtitle,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+            color = BoneIvory
+        )
+    }
+}
+
+@Composable
+fun LavaHazardWarningBadge(
+    isActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (isActive) Color(0xFFFF3D1A) else InfernalGold
+    Text(
+        text = if (isActive) stringResource(R.string.hud_lava_active) else stringResource(R.string.hud_lava_warn),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp
+        ),
+        color = accent,
+        modifier = modifier
+            .background(AbyssBlack.copy(alpha = 0.80f), RoundedCornerShape(2.dp))
+            .border(1.dp, accent, RoundedCornerShape(2.dp))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+            .testTag("hud_lava_warning")
+    )
+}

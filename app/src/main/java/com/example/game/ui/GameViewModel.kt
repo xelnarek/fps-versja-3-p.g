@@ -5,14 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.GameHaptics
 import com.example.game.audio.ProceduralAudioEngine
+import com.example.game.data.AchievementCatalog
 import com.example.game.data.ArenaCurse
 import com.example.game.data.Difficulty
 import com.example.game.data.GameMode
 import com.example.game.data.GamePhase
 import com.example.game.data.GameSettings
 import com.example.game.data.GraphicsQuality
+import com.example.game.data.HeroClass
 import com.example.game.data.HudSnapshot
+import com.example.game.data.LiveToast
 import com.example.game.data.MetaUpgrade
+import com.example.game.data.RelicNode
 import com.example.game.data.SettingsRepository
 import com.example.game.data.TouchLayoutPreset
 import com.example.game.data.TouchVisibilityMode
@@ -46,7 +50,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _hud = MutableStateFlow(HudSnapshot())
     val hud: StateFlow<HudSnapshot> = _hud.asStateFlow()
+    private val _liveToast = MutableStateFlow<LiveToast?>(null)
+    val liveToast: StateFlow<LiveToast?> = _liveToast.asStateFlow()
+    private var toastSeq = 0L
     private var lastProcessedRunToken = 0
+    private var lastEvolvedMaskSeen = 0
+    private var announcedBestTimeThisRun = false
+    private val midRunAwardedAch = HashSet<String>()
+    private val toastQueue = ArrayDeque<LiveToast>()
+    private var toastTimerJobActive = false
 
     val simulation = GameSimulation(
         input = input,
@@ -115,6 +127,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 val snap = simulation.latestHud.copy(fps = renderer.measuredFps)
                 _hud.value = snap
+                if (snap.phase == GamePhase.PLAYING) {
+                    checkMidRunToasts(snap)
+                } else if (snap.phase == GamePhase.TITLE) {
+                    lastEvolvedMaskSeen = 0
+                    announcedBestTimeThisRun = false
+                    midRunAwardedAch.clear()
+                }
                 if (snap.runFinishedToken > lastProcessedRunToken && snap.phase == GamePhase.DEAD) {
                     lastProcessedRunToken = snap.runFinishedToken
                     evaluateAndPersistRunProgression(snap)
@@ -182,6 +201,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         simulation.selectedMode = s.selectedMode
         simulation.selectedDifficulty = s.selectedDifficulty
         simulation.selectedCurses = s.activeCurses
+        simulation.selectedHeroClass = s.selectedHeroClass
+        simulation.equippedRelics = s.equippedRelics
         simulation.unlockedSkinNames = s.unlockedSkins + "EMBER"
         val resolvedSkin = WeaponSkin.entries.firstOrNull { it.name == s.selectedSkinName } ?: WeaponSkin.EMBER
         simulation.activeSkin = if (resolvedSkin.name in simulation.unlockedSkinNames) resolvedSkin else WeaponSkin.EMBER
@@ -195,7 +216,101 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startPlay() {
+        lastEvolvedMaskSeen = 0
+        announcedBestTimeThisRun = false
+        midRunAwardedAch.clear()
         simulation.startNewRun()
+    }
+
+    private fun pushLiveToast(title: String, subtitle: String, accentHex: Long, isAchievement: Boolean = false) {
+        val toast = LiveToast(id = ++toastSeq, title = title, subtitle = subtitle, accentHex = accentHex, isAchievement = isAchievement)
+        toastQueue.addLast(toast)
+        if (!toastTimerJobActive) {
+            toastTimerJobActive = true
+            viewModelScope.launch {
+                while (toastQueue.isNotEmpty()) {
+                    _liveToast.value = toastQueue.removeFirst()
+                    delay(3200L)
+                }
+                _liveToast.value = null
+                toastTimerJobActive = false
+            }
+        }
+    }
+
+    private fun checkMidRunToasts(snap: HudSnapshot) {
+        val s = _settings.value
+        if (!announcedBestTimeThisRun && s.bestTimeSeconds > 8.0 && snap.elapsedSeconds > s.bestTimeSeconds) {
+            announcedBestTimeThisRun = true
+            pushLiveToast("NOWY REKORD!", "Przebito najlepszy czas biegu!", 0xFFFFD84AL)
+            audio.playLevelUpChord(4)
+        }
+        if (snap.evolvedWeaponMask != lastEvolvedMaskSeen && snap.activeWeaponEvolvedName.isNotEmpty()) {
+            lastEvolvedMaskSeen = snap.evolvedWeaponMask
+            pushLiveToast("EWOLUCJA BRONI!", snap.activeWeaponEvolvedName, 0xFFFF9F2EL)
+        }
+        fun checkAch(id: String, cond: Boolean) {
+            if (!cond || id in s.unlockedAchievements || id in midRunAwardedAch) return
+            midRunAwardedAch.add(id)
+            val def = AchievementCatalog.ALL.firstOrNull { it.id == id }
+            if (def != null) {
+                pushLiveToast("OSIĄGNIĘCIE: ${def.title}", "+${def.gemReward} klejnotów krwi", 0xFFFFD84AL, isAchievement = true)
+            }
+            viewModelScope.launch {
+                val bonus = repository.recordProgressionDelta(emptyMap(), setOf(id))
+                _settings.value = _settings.value.copy(
+                    unlockedAchievements = _settings.value.unlockedAchievements + id,
+                    gemBank = _settings.value.gemBank + bonus
+                )
+            }
+            audio.playLevelUpChord(3)
+            haptics.levelUp()
+        }
+        checkAch("FIRST_BLOOD", s.totalLifetimeKills + snap.totalKills >= 25)
+        checkAch("FIRST_EVO", snap.runEvolvedCount >= 1)
+        checkAch("EVO_MASTER", snap.runEvolvedCount >= 2)
+        checkAch("BOSS_SLAYER", snap.runBossesDefeated >= 1)
+        checkAch("CHRONO_ADEPT", snap.runChronoDodges >= 3)
+        checkAch("COMBO_15", snap.bestCombo >= 15)
+        checkAch("SYNERGY_SPARK", snap.runSynergyTriggers >= 1)
+    }
+
+    fun selectHeroClass(heroClass: HeroClass) {
+        _settings.value = _settings.value.copy(selectedHeroClass = heroClass)
+        simulation.selectedHeroClass = heroClass
+        viewModelScope.launch { repository.updateSettings { it.copy(selectedHeroClass = heroClass) } }
+    }
+
+    fun unlockRelic(node: RelicNode) {
+        viewModelScope.launch {
+            val res = repository.unlockAndEquipRelic(node)
+            if (res != null) {
+                val (newBank, newUnlocked, newEquipped) = res
+                _settings.value = _settings.value.copy(
+                    gemBank = newBank,
+                    unlockedRelics = newUnlocked,
+                    equippedRelics = newEquipped
+                )
+                simulation.equippedRelics = newEquipped
+                audio.playLevelUpChord(2)
+                haptics.levelUp()
+            }
+        }
+    }
+
+    fun toggleEquipRelic(node: RelicNode) {
+        val current = _settings.value
+        if (node.name !in current.unlockedRelics) return
+        val next = if (node.name in current.equippedRelics) {
+            current.equippedRelics - node.name
+        } else if (current.equippedRelics.size < 3) {
+            current.equippedRelics + node.name
+        } else {
+            return
+        }
+        _settings.value = current.copy(equippedRelics = next)
+        simulation.equippedRelics = next
+        viewModelScope.launch { repository.updateSettings { it.copy(equippedRelics = next) } }
     }
 
     fun pauseGame() {

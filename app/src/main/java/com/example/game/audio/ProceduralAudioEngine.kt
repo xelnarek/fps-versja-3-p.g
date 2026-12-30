@@ -103,6 +103,29 @@ class ProceduralAudioEngine {
     @Volatile private var centipedeLoopPan = 0f
     @Volatile private var rushLoopGain = 0f
     @Volatile private var rushLoopPan = 0f
+
+    // Adaptive procedural soundtrack state
+    @Volatile private var musicIntensity = 0.25f
+    @Volatile private var musicWave = 1
+    @Volatile private var musicCombo = 0
+    @Volatile private var musicBossPhase = 0
+    private var musicStepTimer = 0f
+    private var musicStepIdx = 0
+    private var kickEnv = 0f
+    private var kickPhase = 0f
+    private var arpPhase = 0f
+    private var arpEnv = 0f
+    private var arpLp = 0f
+    private var brassPhaseA = 0f
+    private var brassPhaseB = 0f
+    private val dMinorArpHz = floatArrayOf(146.83f, 174.61f, 220.00f, 174.61f, 130.81f, 164.81f, 196.00f, 146.83f)
+
+    fun updateMusicState(intensity: Float, wave: Int, combo: Int, bossPhase: Int) {
+        musicIntensity = intensity.coerceIn(0f, 1f)
+        musicWave = wave.coerceAtLeast(1)
+        musicCombo = combo.coerceAtLeast(0)
+        musicBossPhase = bossPhase.coerceIn(0, 3)
+    }
     @Volatile private var rushLoopDoppler = 1f
 
     // Dynamic ambient drone, boss choir, critical HP & Chrono-Dodge time-dilation
@@ -757,6 +780,67 @@ class ProceduralAudioEngine {
                         val beat = sin(heartbeatSubPhase) * env * hbLevel * (0.36f + critHp * 0.24f)
                         ambL += beat
                         ambR += beat
+                    }
+
+                    // Dynamic multi-layer procedural soundtrack (sub-kick, minor arpeggio, boss war-brass)
+                    val mBoss = musicBossPhase
+                    val mWave = musicWave
+                    val mCombo = musicCombo
+                    val mInt = musicIntensity
+                    val bpm = (104f + (mWave.coerceAtMost(10) - 1) * 2.6f + (if (mBoss >= 2) 16f else if (mBoss == 1) 8f else 0f)).coerceAtMost(148f)
+                    val stepSec = 60f / (bpm * 2f) // eighth-note grid
+                    musicStepTimer += dt
+                    if (musicStepTimer >= stepSec) {
+                        musicStepTimer -= stepSec
+                        val s = musicStepIdx
+                        musicStepIdx = (musicStepIdx + 1) and 7
+                        val hitKick = if (mBoss >= 2) (s % 2 == 0 || s == 7) else (s == 0 || s == 4 || (mBoss == 1 && s == 6))
+                        if (hitKick) {
+                            kickEnv = 1.0f
+                        }
+                        if (mWave >= 2 || mCombo >= 5 || mBoss >= 1) {
+                            arpEnv = 1.0f
+                        }
+                    }
+
+                    // Layer 1: Driving low rhythmic sub-kick pulse
+                    if (kickEnv > 0.005f) {
+                        kickEnv *= 0.9988f
+                        val kFreq = 42f + kickEnv * 88f
+                        kickPhase += TWO_PI * kFreq * dt
+                        if (kickPhase > TWO_PI) kickPhase -= TWO_PI
+                        val kickSample = sin(kickPhase) * kickEnv * (0.075f + mInt * 0.065f + if (mBoss >= 1) 0.045f else 0f)
+                        ambL += kickSample
+                        ambR += kickSample
+                    }
+
+                    // Layer 2: Dark minor synth arpeggio (Wave 2+, combo >= 5, or Boss)
+                    if (arpEnv > 0.004f) {
+                        arpEnv *= 0.9991f
+                        val baseNote = dMinorArpHz[musicStepIdx] * (0.94f + 0.06f * tScale) * (if (mBoss >= 2) 1.0f else 0.5f)
+                        arpPhase += TWO_PI * baseNote * dt
+                        if (arpPhase > TWO_PI) arpPhase -= TWO_PI
+                        val sawArp = (arpPhase / PI.toFloat()) - 1f
+                        val arpRaw = sin(arpPhase) * 0.45f + sawArp * 0.55f
+                        arpLp += (arpRaw - arpLp) * (0.065f + (mCombo.coerceAtMost(15) / 15f) * 0.085f + if (mBoss >= 2) 0.05f else 0f)
+                        val arpGain = arpEnv * (0.036f + mInt * 0.028f + if (mCombo >= 8) 0.018f else 0f)
+                        val panSwing = if ((musicStepIdx and 1) == 0) 0.72f else 1.0f
+                        ambL += arpLp * arpGain * panSwing
+                        ambR += arpLp * arpGain * (1.72f - panSwing)
+                    }
+
+                    // Layer 3: Heavy ominous war-brass fifth chord during Boss fights
+                    if (mBoss >= 1) {
+                        val bRoot = if (mBoss >= 3) 65.41f else 73.42f // C2 / D2 war brass
+                        brassPhaseA += TWO_PI * bRoot * dt
+                        if (brassPhaseA > TWO_PI) brassPhaseA -= TWO_PI
+                        brassPhaseB += TWO_PI * (bRoot * 1.498f) * dt
+                        if (brassPhaseB > TWO_PI) brassPhaseB -= TWO_PI
+                        val grit = if (mBoss >= 2) 0.42f else 0.22f
+                        val brass = (sin(brassPhaseA) * 0.55f + ((brassPhaseA / PI.toFloat()) - 1f) * grit + sin(brassPhaseB) * 0.4f)
+                        val brassGain = (0.042f + mBoss * 0.016f) * (0.78f + 0.22f * lfo)
+                        ambL += brass * brassGain
+                        ambR += brass * brassGain * 0.92f
                     }
 
                     // Delicate high-frequency tinnitus ringing when HP is critical (<35%)

@@ -178,6 +178,8 @@ private fun GameHudAndOverlays(
     var showGemShop by remember { mutableStateOf(false) }
     var showModeSelect by remember { mutableStateOf(false) }
     var showCodex by remember { mutableStateOf(false) }
+    var showLoadout by remember { mutableStateOf(false) }
+    val liveToast by viewModel.liveToast.collectAsStateWithLifecycle()
 
     androidx.compose.runtime.LaunchedEffect(hud.phase) {
         if (hud.phase != GamePhase.PAUSED) showSkinGallery = false
@@ -185,12 +187,13 @@ private fun GameHudAndOverlays(
             showGemShop = false
             showModeSelect = false
             showCodex = false
+            showLoadout = false
         }
     }
 
     BackHandler(
         enabled = (hud.phase == GamePhase.PLAYING || hud.phase == GamePhase.PAUSED) &&
-            !showSkinGallery && !showGemShop && !showModeSelect && !showCodex
+            !showSkinGallery && !showGemShop && !showModeSelect && !showCodex && !showLoadout
     ) {
         if (hud.phase == GamePhase.PLAYING) {
             onReleasePointerCapture()
@@ -640,6 +643,38 @@ private fun GameHudAndOverlays(
                     )
                 }
 
+                CompactMiniradar(
+                    blips = hud.radarBlips,
+                    lavaWarning = hud.lavaHazardWarning,
+                    lavaActive = hud.lavaHazardActive,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .safeDrawingPadding()
+                        .padding(top = if (settings.showFps) 86.dp else 56.dp, end = 12.dp)
+                )
+
+                if (hud.lavaHazardWarning || hud.lavaHazardActive) {
+                    LavaHazardWarningBadge(
+                        isActive = hud.lavaHazardActive,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .safeDrawingPadding()
+                            .padding(top = 86.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = liveToast != null,
+                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(180)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .safeDrawingPadding()
+                        .padding(top = 114.dp)
+                ) {
+                    LiveToastBanner(toast = liveToast)
+                }
+
                 MicroCrosshair(
                     hitPulse = hud.hitMarkerPulse,
                     weakPulse = hud.weakPointPulse,
@@ -733,7 +768,7 @@ private fun GameHudAndOverlays(
 
         // Title Overlay floating over live rotating 3D obsidian arena
         AnimatedVisibility(
-            visible = hud.phase == GamePhase.TITLE && !showGemShop && !showModeSelect && !showCodex,
+            visible = hud.phase == GamePhase.TITLE && !showGemShop && !showModeSelect && !showCodex && !showLoadout,
             enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)),
             exit = fadeOut(tween(180)) + scaleOut(targetScale = 1.03f)
         ) {
@@ -908,6 +943,24 @@ private fun GameHudAndOverlays(
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = BoneIvory
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showLoadout = true },
+                            shape = RoundedCornerShape(2.dp),
+                            border = BorderStroke(1.dp, Color(settings.selectedHeroClass.accentHex).copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .background(ObsidianSurface.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+                                .testTag("title_loadout_button")
+                        ) {
+                            Text(
+                                text = "${stringResource(R.string.title_btn_loadout)} · ${settings.selectedHeroClass.shortLabel}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color(settings.selectedHeroClass.accentHex)
                             )
                         }
                         OutlinedButton(
@@ -1365,6 +1418,21 @@ private fun GameHudAndOverlays(
                 settings = settings,
                 onEquipTitle = viewModel::equipTitle,
                 onDismiss = { showCodex = false }
+            )
+        }
+
+        // Character Classes & Starting Relic Tree Overlay
+        AnimatedVisibility(
+            visible = showLoadout && hud.phase == GamePhase.TITLE,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
+        ) {
+            LoadoutRelicsOverlay(
+                settings = settings,
+                onSelectClass = viewModel::selectHeroClass,
+                onUnlockRelic = viewModel::unlockRelic,
+                onToggleEquipRelic = viewModel::toggleEquipRelic,
+                onDismiss = { showLoadout = false }
             )
         }
     }

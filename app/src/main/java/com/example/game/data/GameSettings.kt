@@ -210,7 +210,10 @@ data class GameSettings(
     val bestiaryKills: Map<String, Int> = emptyMap(),
     val unlockedAchievements: Set<String> = emptySet(),
     val equippedTitle: String = "",
-    val totalLifetimeKills: Int = 0
+    val totalLifetimeKills: Int = 0,
+    val selectedHeroClass: HeroClass = HeroClass.SHADOW_HUNTER,
+    val unlockedRelics: Set<String> = emptySet(),
+    val equippedRelics: Set<String> = emptySet()
 )
 
 data class HudSnapshot(
@@ -312,7 +315,14 @@ data class HudSnapshot(
     val runChronoDodges: Int = 0,
     val runSynergyTriggers: Int = 0,
     val runBossesDefeated: Int = 0,
-    val runFinishedToken: Int = 0
+    val runFinishedToken: Int = 0,
+    val radarBlips: List<RadarBlip> = emptyList(),
+    val doubleJumpReady: Boolean = true,
+    val lavaHazardActive: Boolean = false,
+    val lavaHazardWarning: Boolean = false,
+    val activeHeroLabel: String = "ŁOWCA CIENI",
+    val killDashPulse: Float = 0f,
+    val playerYawRad: Float = 0f
 )
 
 class SettingsRepository(private val context: Context) {
@@ -352,6 +362,9 @@ class SettingsRepository(private val context: Context) {
         val UNLOCKED_ACHIEVEMENTS = stringPreferencesKey("unlocked_achievements_v1")
         val EQUIPPED_TITLE = stringPreferencesKey("equipped_title")
         val TOTAL_LIFETIME_KILLS = intPreferencesKey("total_lifetime_kills")
+        val SELECTED_HERO_CLASS = stringPreferencesKey("selected_hero_class")
+        val UNLOCKED_RELICS = stringPreferencesKey("unlocked_relics_v1")
+        val EQUIPPED_RELICS = stringPreferencesKey("equipped_relics_v1")
     }
 
     val settingsFlow: Flow<GameSettings> = context.infernalDataStore.data
@@ -416,7 +429,10 @@ class SettingsRepository(private val context: Context) {
             bestiaryKills = decodeBestiaryKills(this[Keys.BESTIARY_KILLS]),
             unlockedAchievements = decodeStringSet(this[Keys.UNLOCKED_ACHIEVEMENTS]),
             equippedTitle = this[Keys.EQUIPPED_TITLE] ?: "",
-            totalLifetimeKills = (this[Keys.TOTAL_LIFETIME_KILLS] ?: 0).coerceAtLeast(0)
+            totalLifetimeKills = (this[Keys.TOTAL_LIFETIME_KILLS] ?: 0).coerceAtLeast(0),
+            selectedHeroClass = decodeHeroClass(this[Keys.SELECTED_HERO_CLASS]),
+            unlockedRelics = decodeRelicSet(this[Keys.UNLOCKED_RELICS]),
+            equippedRelics = decodeRelicSet(this[Keys.EQUIPPED_RELICS])
         )
     }
 
@@ -516,6 +532,26 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun unlockAndEquipRelic(node: RelicNode): Triple<Int, Set<String>, Set<String>>? {
+        var result: Triple<Int, Set<String>, Set<String>>? = null
+        context.infernalDataStore.edit { prefs ->
+            val unlocked = decodeRelicSet(prefs[Keys.UNLOCKED_RELICS]).toMutableSet()
+            if (node.name in unlocked) return@edit
+            if (!node.isUnlockedOrReady(unlocked)) return@edit
+            val curBank = (prefs[Keys.GEM_BANK] ?: 0).coerceAtLeast(0)
+            if (curBank < node.costGems) return@edit
+            val nextBank = curBank - node.costGems
+            unlocked.add(node.name)
+            val equipped = decodeRelicSet(prefs[Keys.EQUIPPED_RELICS]).toMutableSet()
+            if (equipped.size < 3) equipped.add(node.name)
+            prefs[Keys.GEM_BANK] = nextBank
+            prefs[Keys.UNLOCKED_RELICS] = encodeStringSet(unlocked)
+            prefs[Keys.EQUIPPED_RELICS] = encodeStringSet(equipped)
+            result = Triple(nextBank, unlocked, equipped)
+        }
+        return result
+    }
+
     suspend fun saveBestComboIfGreater(combo: Int) {
         context.infernalDataStore.edit { prefs ->
             val current = prefs[Keys.BEST_COMBO] ?: 0
@@ -597,6 +633,9 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.UNLOCKED_ACHIEVEMENTS] = encodeStringSet(next.unlockedAchievements)
             prefs[Keys.EQUIPPED_TITLE] = next.equippedTitle
             prefs[Keys.TOTAL_LIFETIME_KILLS] = next.totalLifetimeKills.coerceAtLeast(0)
+            prefs[Keys.SELECTED_HERO_CLASS] = next.selectedHeroClass.name
+            prefs[Keys.UNLOCKED_RELICS] = encodeStringSet(next.unlockedRelics)
+            prefs[Keys.EQUIPPED_RELICS] = encodeStringSet(next.equippedRelics)
         }
     }
 }
