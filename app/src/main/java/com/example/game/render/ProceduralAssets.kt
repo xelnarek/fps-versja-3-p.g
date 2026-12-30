@@ -179,6 +179,8 @@ class ProceduralAssets {
     val archonMesh: GlMesh
     val grenadeLauncherMesh: GlMesh
     val grenadeMesh: GlMesh
+    val abyssMonolithMesh: GlMesh
+    val brazierMesh: GlMesh
 
     val stoneTextureId: Int
     val boneTextureId: Int
@@ -224,6 +226,8 @@ class ProceduralAssets {
         archonMesh = buildArchonMesh()
         grenadeLauncherMesh = buildGrenadeLauncherMesh()
         grenadeMesh = buildGrenadeMesh()
+        abyssMonolithMesh = buildAbyssMonolithMesh()
+        brazierMesh = buildBrazierMesh()
 
         stoneTextureId = createStoneTexture()
         boneTextureId = createBoneTexture()
@@ -270,6 +274,8 @@ class ProceduralAssets {
         archonMesh.release()
         grenadeLauncherMesh.release()
         grenadeMesh.release()
+        abyssMonolithMesh.release()
+        brazierMesh.release()
         try {
             GLES30.glDeleteTextures(3, intArrayOf(stoneTextureId, boneTextureId, whiteTextureId), 0)
         } catch (_: Throwable) {}
@@ -624,6 +630,34 @@ class ProceduralAssets {
         mb.box(1.05f, 0f, -0.05f, 0.78f, 0.08f, 0.24f)
         mb.box(-1.58f, 0f, 0.34f, 0.46f, 0.06f, 0.22f)
         mb.box(1.58f, 0f, 0.34f, 0.46f, 0.06f, 0.22f)
+        return mb.build()
+    }
+
+    private fun buildAbyssMonolithMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Tall tapered obsidian spire rising out of the abyss with stepped buttresses
+        mb.box(0f, 0f, 0f, 4.4f, 22f, 3.2f)
+        mb.box(0f, 12.2f, 0f, 2.8f, 11f, 2.1f)
+        mb.box(0f, 19.6f, 0f, 1.35f, 7.5f, 1.25f)
+        // Side buttress ribs
+        mb.box(-2.4f, -3.5f, 0f, 1.4f, 14f, 2.1f)
+        mb.box(2.4f, -3.5f, 0f, 1.4f, 14f, 2.1f)
+        // Crown crossbars
+        mb.box(0f, 9.5f, 0f, 5.4f, 0.7f, 3.6f)
+        return mb.build()
+    }
+
+    private fun buildBrazierMesh(): GlMesh {
+        val mb = MeshBuilder()
+        // Pedestal base, shaft & flared ember bowl
+        mb.box(0f, 0.25f, 0f, 1.15f, 0.50f, 1.15f)
+        mb.box(0f, 1.05f, 0f, 0.52f, 1.10f, 0.52f)
+        mb.box(0f, 1.72f, 0f, 1.25f, 0.36f, 1.25f)
+        // Corner prongs cradling the fire core
+        mb.box(-0.56f, 2.02f, -0.56f, 0.16f, 0.52f, 0.16f)
+        mb.box(0.56f, 2.02f, -0.56f, 0.16f, 0.52f, 0.16f)
+        mb.box(-0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
+        mb.box(0.56f, 2.02f, 0.56f, 0.16f, 0.52f, 0.16f)
         return mb.build()
     }
 

@@ -81,6 +81,10 @@ class RetroGlRenderer(
     private val handProj = FloatArray(16)
     private val lightPosRange = FloatArray(MAX_LIGHTS * 4)
     private val lightColorInt = FloatArray(MAX_LIGHTS * 4)
+    @Volatile var measuredFps: Int = 60
+        private set
+    private var fpsFrameCounter = 0
+    private var fpsAccumSec = 0f
     private var lightCount = 0
     private var lastTimeNs = 0L
     private val shakeRng = Random(77)
@@ -145,6 +149,13 @@ class RetroGlRenderer(
         val now = System.nanoTime()
         val rawDt = if (lastTimeNs == 0L) 0.016f else (now - lastTimeNs) * 1e-9f
         lastTimeNs = now
+        fpsFrameCounter++
+        fpsAccumSec += rawDt.coerceIn(0f, 0.5f)
+        if (fpsAccumSec >= 0.5f) {
+            measuredFps = (fpsFrameCounter / fpsAccumSec).toInt().coerceIn(1, 240)
+            fpsFrameCounter = 0
+            fpsAccumSec = 0f
+        }
 
         simulation.step(rawDt)
 
@@ -165,7 +176,7 @@ class RetroGlRenderer(
 
         val fov = (simulation.fovDegrees + simulation.critPulse * 3.6f + simulation.chronoFlash * 4.5f).coerceIn(70f, 120f)
         val aspect = activeFboW.toFloat() / activeFboH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, fov, aspect, 0.15f, 84f)
+        Matrix.perspectiveM(projMatrix, 0, fov, aspect, 0.15f, 118f)
 
         val camX: Float
         val camY: Float
@@ -441,6 +452,17 @@ class RetroGlRenderer(
             if (!d.active || d.isHoming || d.weaponKind != WeaponMode.DAGGERS || !d.emitLight || lightCount >= MAX_LIGHTS) continue
             addLight(d.pos.x, d.pos.y, d.pos.z, 5.8f, hr, hg, hb, 0.95f)
         }
+        // Subtle living rim brazier beacon lights if budget remains
+        val brTime = simulation.elapsedSeconds.toFloat()
+        val brPulse = 0.85f + 0.15f * sin(brTime * 4.2f)
+        val brazierCount = 6
+        for (i in 0 until brazierCount) {
+            if (lightCount >= simulation.graphicsQuality.maxDynamicLights) break
+            val a = (i.toFloat() / brazierCount) * 6.28318f + 0.25f
+            val bx = cos(a) * 21.8f
+            val bz = sin(a) * 21.8f
+            addLight(bx, 2.65f, bz, 11.5f, 1.0f, 0.34f, 0.10f, 1.05f * brPulse)
+        }
     }
 
     private fun powerUpColor(type: PowerUpType): Triple<Float, Float, Float> = when (type) {
@@ -451,7 +473,8 @@ class RetroGlRenderer(
     }
 
     private fun addLight(x: Float, y: Float, z: Float, range: Float, r: Float, g: Float, b: Float, intensity: Float) {
-        if (lightCount >= MAX_LIGHTS) return
+        val cap = simulation.graphicsQuality.maxDynamicLights.coerceAtMost(MAX_LIGHTS)
+        if (lightCount >= cap) return
         val o = lightCount * 4
         lightPosRange[o] = x
         lightPosRange[o + 1] = y
@@ -544,6 +567,95 @@ class RetroGlRenderer(
             val rg = if (isNova) 0.24f * strength * 1.8f else 0.78f * strength * 1.9f
             val rb = if (isNova) 1.0f * strength * 1.8f else 0.22f * strength * 1.9f
             drawMesh(a.haloRingMesh, 0f, 0f, 0f, rr, rg, rb)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+
+        drawAbyssBackdrop(a, tSec, anyBossEnraged, edgeR, edgeG, edgeB)
+    }
+
+    private fun drawAbyssBackdrop(
+        a: ProceduralAssets,
+        tSec: Float,
+        anyBossEnraged: Boolean,
+        accentR: Float,
+        accentG: Float,
+        accentB: Float
+    ) {
+        val quality = simulation.graphicsQuality
+        val chrono = simulation.chronoActiveRemaining > 0.01f
+        val runeR = if (chrono) 0.24f else if (anyBossEnraged) 1.35f else accentR * 1.15f
+        val runeG = if (chrono) 0.92f else if (anyBossEnraged) 0.16f else accentG * 1.15f
+        val runeB = if (chrono) 1.05f else if (anyBossEnraged) 0.24f else accentB * 1.25f
+
+        // 1. Living pulsing rim braziers around the arena perimeter
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+        val brazierCount = 6
+        val flamePulse = 0.85f + 0.15f * sin(tSec * 5.2f)
+        for (i in 0 until brazierCount) {
+            val ang = (i.toFloat() / brazierCount) * 6.28318f + 0.25f
+            val bx = cos(ang) * 21.8f
+            val bz = sin(ang) * 21.8f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, bx, 0f, bz)
+            Matrix.rotateM(modelMatrix, 0, (-ang * 57.2958f), 0f, 1f, 0f)
+            drawMesh(a.brazierMesh, 0.45f, 0.40f, 0.46f, 0.06f, 0.03f, 0.04f)
+
+            // Emissive flame crystal hovering in the brazier bowl
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, bx, 2.28f + sin(tSec * 3.8f + i) * 0.10f, bz)
+            Matrix.rotateM(modelMatrix, 0, tSec * 72f + i * 33f, 0f, 1f, 0f)
+            val s = 0.56f * flamePulse
+            Matrix.scaleM(modelMatrix, 0, s, s * 1.35f, s)
+            drawMesh(a.octahedronMesh, 0.2f, 0.1f, 0.1f, runeR * 1.4f, runeG * 1.2f, runeB * 1.1f)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+        }
+
+        // 2. Monolithic abyssal spires towering outside the arena edge
+        val monolithCount = quality.backdropMonoliths
+        for (i in 0 until monolithCount) {
+            val ang = (i.toFloat() / monolithCount) * 6.28318f + (if (i % 2 == 0) 0f else 0.12f)
+            val dist = 36f + (i % 3) * 8.5f
+            val mx = cos(ang) * dist
+            val mz = sin(ang) * dist
+            val yBob = sin(tSec * 0.55f + i * 1.3f) * 0.85f
+            val heightScale = 0.85f + (i % 3) * 0.28f
+            val tilt = if (i % 2 == 0) 6f else -5f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, mx, -4.5f + yBob, mz)
+            Matrix.rotateM(modelMatrix, 0, -ang * 57.2958f + 90f, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, tilt, 1f, 0f, 0f)
+            Matrix.scaleM(modelMatrix, 0, 1.1f + (i % 2) * 0.3f, heightScale, 1.0f)
+            drawMesh(a.abyssMonolithMesh, 0.24f, 0.20f, 0.28f, runeR * 0.08f, runeG * 0.05f, runeB * 0.09f)
+
+            // Glowing rune strip floating along monolith flank
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, cos(ang) * (dist - 2.2f), 5.5f + yBob + (i % 3) * 2.5f, sin(ang) * (dist - 2.2f))
+            Matrix.rotateM(modelMatrix, 0, -ang * 57.2958f + 90f, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, 0.36f, 6.2f * heightScale, 0.22f)
+            drawMesh(a.sparkMesh, 0f, 0f, 0f, runeR * 0.82f, runeG * 0.65f, runeB * 0.72f)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.stoneTextureId)
+        }
+
+        // 3. Giant slowly rotating overhead abyssal rune rings
+        if (quality.showOverheadRings) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, a.whiteTextureId)
+            for (rIdx in 0 until 3) {
+                val rScale = 44f + rIdx * 24f
+                val rY = 20f + rIdx * 9f
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, 0f, rY, 0f)
+                Matrix.rotateM(modelMatrix, 0, 90f + sin(tSec * 0.2f + rIdx) * 14f, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, tSec * (5f + rIdx * 3.5f) * (if (rIdx % 2 == 0) 1f else -1f), 0f, 0f, 1f)
+                Matrix.scaleM(modelMatrix, 0, rScale, rScale, 1.8f)
+                val alphaBoost = 0.26f + (if (anyBossEnraged) 0.16f else 0f)
+                drawMesh(a.haloRingMesh, 0f, 0f, 0f, runeR * alphaBoost, runeG * alphaBoost, runeB * alphaBoost)
+            }
             GLES30.glDepthMask(true)
             GLES30.glDisable(GLES30.GL_BLEND)
         }

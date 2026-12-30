@@ -5,13 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.GameHaptics
 import com.example.game.audio.ProceduralAudioEngine
+import com.example.game.data.ArenaCurse
+import com.example.game.data.Difficulty
+import com.example.game.data.GameMode
 import com.example.game.data.GamePhase
 import com.example.game.data.GameSettings
+import com.example.game.data.GraphicsQuality
 import com.example.game.data.HudSnapshot
 import com.example.game.data.MetaUpgrade
 import com.example.game.data.SettingsRepository
 import com.example.game.data.TouchLayoutPreset
 import com.example.game.data.TouchVisibilityMode
+import com.example.game.data.dailyCursesForToday
 import com.example.game.engine.GameSimulation
 import com.example.game.engine.InputController
 import com.example.game.engine.RetroPalettePreset
@@ -41,6 +46,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _hud = MutableStateFlow(HudSnapshot())
     val hud: StateFlow<HudSnapshot> = _hud.asStateFlow()
+    private var lastProcessedRunToken = 0
 
     val simulation = GameSimulation(
         input = input,
@@ -107,11 +113,60 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Poll simulation snapshot at ~30-60 Hz for crisp tabular timer display
         viewModelScope.launch {
             while (isActive) {
-                _hud.value = simulation.latestHud
+                val snap = simulation.latestHud.copy(fps = renderer.measuredFps)
+                _hud.value = snap
+                if (snap.runFinishedToken > lastProcessedRunToken && snap.phase == GamePhase.DEAD) {
+                    lastProcessedRunToken = snap.runFinishedToken
+                    evaluateAndPersistRunProgression(snap)
+                }
                 delay(16L)
             }
         }
         audio.start()
+    }
+
+    private fun evaluateAndPersistRunProgression(snap: HudSnapshot) {
+        val current = _settings.value
+        val delta = snap.runBestiaryDelta
+        val nextKillsTotal = current.totalLifetimeKills + delta.values.sum()
+        val newUnlocks = LinkedHashSet<String>()
+
+        fun maybeUnlock(id: String, cond: Boolean) {
+            if (cond && id !in current.unlockedAchievements) newUnlocks.add(id)
+        }
+
+        val cursesActive = if (current.selectedMode == GameMode.DAILY) dailyCursesForToday() else current.activeCurses
+        maybeUnlock("FIRST_BLOOD", nextKillsTotal >= 25)
+        maybeUnlock("SLAYER_200", nextKillsTotal >= 200)
+        maybeUnlock("FIRST_EVO", snap.runEvolvedCount >= 1)
+        maybeUnlock("EVO_MASTER", snap.runEvolvedCount >= 2)
+        maybeUnlock("BOSS_SLAYER", snap.runBossesDefeated >= 1)
+        maybeUnlock("BOSS_RUSH_RUN", current.selectedMode == GameMode.BOSS_RUSH && snap.runBossesDefeated >= 1)
+        maybeUnlock("CHRONO_ADEPT", snap.runChronoDodges >= 3)
+        maybeUnlock("COMBO_15", snap.bestCombo >= 15)
+        maybeUnlock("CURSED_VICTORY", cursesActive.size >= 2 && snap.elapsedSeconds >= 45.0)
+        maybeUnlock("NIGHTMARE_WALKER", current.selectedDifficulty == Difficulty.NIGHTMARE && snap.elapsedSeconds >= 45.0)
+        maybeUnlock("DAILY_CHALLENGER", current.selectedMode == GameMode.DAILY)
+        maybeUnlock("SYNERGY_SPARK", snap.runSynergyTriggers >= 1)
+
+        if (delta.isEmpty() && newUnlocks.isEmpty()) return
+        viewModelScope.launch {
+            val bonusGems = repository.recordProgressionDelta(delta, newUnlocks)
+            val mergedKills = current.bestiaryKills.toMutableMap()
+            for ((k, v) in delta) {
+                if (v > 0) mergedKills[k] = (mergedKills[k] ?: 0) + v
+            }
+            _settings.value = _settings.value.copy(
+                bestiaryKills = mergedKills,
+                totalLifetimeKills = nextKillsTotal,
+                unlockedAchievements = _settings.value.unlockedAchievements + newUnlocks,
+                gemBank = _settings.value.gemBank + bonusGems
+            )
+            if (newUnlocks.isNotEmpty()) {
+                audio.playLevelUpChord(3)
+                haptics.levelUp()
+            }
+        }
     }
 
     private fun applySettingsToEngine(s: GameSettings) {
@@ -122,6 +177,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         simulation.autoFireTouch = s.autoFireTouch
         simulation.crtFilterEnabled = s.crtFilterEnabled
         simulation.nativeResolution = s.nativeResolution
+        simulation.graphicsQuality = s.graphicsQuality
+        simulation.aimAssistEnabled = s.aimAssistEnabled
+        simulation.selectedMode = s.selectedMode
+        simulation.selectedDifficulty = s.selectedDifficulty
+        simulation.selectedCurses = s.activeCurses
         simulation.unlockedSkinNames = s.unlockedSkins + "EMBER"
         val resolvedSkin = WeaponSkin.entries.firstOrNull { it.name == s.selectedSkinName } ?: WeaponSkin.EMBER
         simulation.activeSkin = if (resolvedSkin.name in simulation.unlockedSkinNames) resolvedSkin else WeaponSkin.EMBER
@@ -192,6 +252,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _settings.value = _settings.value.copy(reverbAmount = clamped)
         audio.reverbAmount = clamped
         viewModelScope.launch { repository.updateSettings { it.copy(reverbAmount = clamped) } }
+    }
+
+    fun setGraphicsQuality(quality: GraphicsQuality) {
+        _settings.value = _settings.value.copy(graphicsQuality = quality)
+        simulation.graphicsQuality = quality
+        viewModelScope.launch { repository.updateSettings { it.copy(graphicsQuality = quality) } }
+    }
+
+    fun setShowFps(enabled: Boolean) {
+        _settings.value = _settings.value.copy(showFps = enabled)
+        viewModelScope.launch { repository.updateSettings { it.copy(showFps = enabled) } }
+    }
+
+    fun setAimAssistEnabled(enabled: Boolean) {
+        _settings.value = _settings.value.copy(aimAssistEnabled = enabled)
+        simulation.aimAssistEnabled = enabled
+        viewModelScope.launch { repository.updateSettings { it.copy(aimAssistEnabled = enabled) } }
+    }
+
+    fun setSelectedMode(mode: GameMode) {
+        _settings.value = _settings.value.copy(selectedMode = mode)
+        simulation.selectedMode = mode
+        viewModelScope.launch { repository.updateSettings { it.copy(selectedMode = mode) } }
+    }
+
+    fun setSelectedDifficulty(difficulty: Difficulty) {
+        _settings.value = _settings.value.copy(selectedDifficulty = difficulty)
+        simulation.selectedDifficulty = difficulty
+        viewModelScope.launch { repository.updateSettings { it.copy(selectedDifficulty = difficulty) } }
+    }
+
+    fun toggleCurse(curse: ArenaCurse) {
+        val current = _settings.value.activeCurses
+        val next = if (curse in current) current - curse else current + curse
+        _settings.value = _settings.value.copy(activeCurses = next)
+        simulation.selectedCurses = next
+        viewModelScope.launch { repository.updateSettings { it.copy(activeCurses = next) } }
+    }
+
+    fun equipTitle(title: String) {
+        _settings.value = _settings.value.copy(equippedTitle = title)
+        viewModelScope.launch { repository.updateSettings { it.copy(equippedTitle = title) } }
     }
 
     fun toggleMute() {

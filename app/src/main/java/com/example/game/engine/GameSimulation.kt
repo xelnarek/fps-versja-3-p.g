@@ -3,14 +3,23 @@ package com.example.game.engine
 import com.example.game.audio.GameHaptics
 import com.example.game.audio.ProceduralAudioEngine
 import com.example.game.data.ActivePerkEntry
+import com.example.game.data.ArenaCurse
 import com.example.game.data.ArenaEventType
+import com.example.game.data.DamageDirectionMarker
 import com.example.game.data.DeathBreakdown
 import com.example.game.data.DeathReason
+import com.example.game.data.Difficulty
+import com.example.game.data.GameMode
 import com.example.game.data.GamePhase
+import com.example.game.data.GraphicsQuality
 import com.example.game.data.HudSnapshot
 import com.example.game.data.MedalTier
 import com.example.game.data.MetaUpgrade
 import com.example.game.data.RunRecord
+import com.example.game.data.WeaponEvolutions
+import com.example.game.data.computeTotalGemMultiplier
+import com.example.game.data.dailyCursesForToday
+import com.example.game.data.dailySeedForToday
 import com.example.game.math.Vec3
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -59,7 +68,7 @@ class GameSimulation(
 
     private val spawnDirector = SpawnDirector()
     private val frameInput = InputController.FrameInput()
-    private val rng = Random(2026)
+    private var rng = Random(2026)
 
     private val tacticalHost = object : TacticalCombatHost {
         override val playerPos: Vec3 get() = this@GameSimulation.playerPos
@@ -175,7 +184,13 @@ class GameSimulation(
 
         override fun onBossDefeatedReward() {
             healPlayer(40)
-            powerUpBanner = "BOSS POKONANY! +500 PKT · +40 PŻ · DAR"
+            if (activeMode == GameMode.BOSS_RUSH) {
+                bossRushBreatherTimer = 3.2f
+                bossRushCleared++
+                powerUpBanner = "BOSS RUSH #${bossRushCleared} POKONANY! +40 PŻ · DAR"
+            } else {
+                powerUpBanner = "BOSS POKONANY! +500 PKT · +40 PŻ · DAR"
+            }
             powerUpBannerPulse = 1.45f
             levelUpFlash = 1.0f
             audio.playLevelUpChord(powerTier)
@@ -191,6 +206,16 @@ class GameSimulation(
             triggerDeath(DeathReason.ENEMY, cause)
         }
 
+        override fun onPlayerHitFromPos(x: Float, z: Float, isExplosion: Boolean) {
+            pushDamageMarkerFromPos(x, z, isExplosion)
+        }
+
+        override val enemyHpMult: Float
+            get() = activeDifficulty.enemyHpMult * (if (activeMode == GameMode.BOSS_RUSH) 1.0f + bossRushCleared * 0.16f else 1.0f)
+
+        override val eliteAffixBonus: Float
+            get() = if (ArenaCurse.ELITE_STORM in activeCurses) 0.34f else 0f
+
         override fun onTacticalEnemyKilled(kind: EnemyKind, x: Float, y: Float, z: Float, affix: ElementalAffix) {
             totalKills++
             when (kind) {
@@ -203,6 +228,7 @@ class GameSimulation(
                 EnemyKind.ARENA_BOSS -> bossKills++
                 else -> Unit
             }
+            onEnemyKilledCommon(kind.name, x, y, z)
             triggerNecroBlastIfUnlocked(x, y, z)
             val catLvl = metaLevel(MetaUpgrade.EXECUTION_CATALYST)
             if (catLvl > 0 && rng.nextFloat() < catLvl * 0.15f) {
@@ -295,6 +321,39 @@ class GameSimulation(
         private set
     @Volatile var nativeResolution: Boolean = true
     @Volatile var crtFilterEnabled: Boolean = false
+    @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH
+    @Volatile var aimAssistEnabled: Boolean = true
+    @Volatile var selectedMode: GameMode = GameMode.SURVIVAL
+    @Volatile var selectedDifficulty: Difficulty = Difficulty.NORMAL
+    @Volatile var selectedCurses: Set<ArenaCurse> = emptySet()
+
+    // Active run mode/difficulty/curse snapshot
+    private var activeMode: GameMode = GameMode.SURVIVAL
+    private var activeDifficulty: Difficulty = Difficulty.NORMAL
+    private var activeCurses: Set<ArenaCurse> = emptySet()
+    private var bossRushBreatherTimer = 0f
+    private var bossRushCleared = 0
+    private var swarmCurseAccum = 0f
+
+    // Weapon evolution & synergy telemetry
+    private val weaponKillCounts = IntArray(WeaponMode.entries.size)
+    private var evolvedWeaponMask = 0
+    private var activeSynergyText = ""
+    private var activeSynergyPulse = 0f
+    private var runChronoDodges = 0
+    private var runSynergyTriggers = 0
+    private val runBestiaryDelta = LinkedHashMap<String, Int>()
+    private var runFinishedToken = 0
+
+    // Pre-allocated directional damage indicator arcs (zero-GC)
+    private val dmgRelAngles = FloatArray(8)
+    private val dmgIntensities = FloatArray(8)
+    private val dmgIsExplosion = BooleanArray(8)
+    private var dmgMarkerCursor = 0
+    private var lastHitFromX = 0f
+    private var lastHitFromZ = 0f
+    private var hasLastHitPos = false
+
     private var golemKills = 0
     private var archonKills = 0
     private var grenadeCooldown = 0f
@@ -637,6 +696,25 @@ class GameSimulation(
         gemStormAccum = 0f
         lastGemsBankEarned = 0
 
+        // Snapshot selected mode, difficulty, curses & deterministic Daily seed
+        activeMode = selectedMode
+        activeDifficulty = selectedDifficulty
+        activeCurses = if (activeMode == GameMode.DAILY) dailyCursesForToday() else selectedCurses
+        rng = if (activeMode == GameMode.DAILY) Random(dailySeedForToday()) else Random(System.nanoTime().toInt() xor 2026)
+        bossRushBreatherTimer = if (activeMode == GameMode.BOSS_RUSH) 1.0f else 0f
+        bossRushCleared = 0
+        swarmCurseAccum = 0f
+
+        for (i in weaponKillCounts.indices) weaponKillCounts[i] = 0
+        evolvedWeaponMask = 0
+        activeSynergyText = ""
+        activeSynergyPulse = 0f
+        runChronoDodges = 0
+        runSynergyTriggers = 0
+        runBestiaryDelta.clear()
+        for (i in dmgIntensities.indices) dmgIntensities[i] = 0f
+        hasLastHitPos = false
+
         startingBonusGems = metaLevel(MetaUpgrade.ARCANE_START) * 4
         totalGemsCollected = startingBonusGems
         if (totalGemsCollected >= GameConstants.TIER2_GEMS) {
@@ -774,12 +852,22 @@ class GameSimulation(
         }
         val dt = realDt * simScale
         val chronoScale = if (chronoActiveRemaining > 0f) 0.34f else 1.0f
-        var enemyDt = dt * chronoScale * (if (timeRiftRemaining > 0f) 0.42f else 1.0f)
+        val curseSpeedMult = if (ArenaCurse.SWIFT_FOES in activeCurses) 1.20f else 1.0f
+        var enemyDt = dt * chronoScale * (if (timeRiftRemaining > 0f) 0.42f else 1.0f) *
+            activeDifficulty.enemySpeedMult * curseSpeedMult
         if (activeArenaEvent == ArenaEventType.FRENZY_SWARM) {
             enemyDt *= 1.24f
         }
 
         elapsedSeconds += dt.toDouble()
+        for (i in dmgIntensities.indices) {
+            if (dmgIntensities[i] > 0f) {
+                dmgIntensities[i] = (dmgIntensities[i] - realDt * 1.15f).coerceAtLeast(0f)
+            }
+        }
+        if (activeSynergyPulse > 0f) {
+            activeSynergyPulse = (activeSynergyPulse - realDt * 0.95f).coerceAtLeast(0f)
+        }
 
         // Decay power-up, Chrono-Dodge, Blood Tide & frost timers
         if (overdriveRemaining > 0f) overdriveRemaining = (overdriveRemaining - realDt).coerceAtLeast(0f)
@@ -841,18 +929,30 @@ class GameSimulation(
 
         updateWeapon(realDt, dt)
         updateArenaEvents(realDt, dt)
-        spawnDirector.update(elapsedSeconds.toFloat()) { kind, angle, dist, count ->
-            spawnWaveEvent(kind, angle, dist, count)
-        }
-        val upcoming = spawnDirector.peekUpcoming(elapsedSeconds.toFloat(), 2.8f)
-        if (upcoming.isNotEmpty()) {
-            incomingAlert = upcoming
-            incomingAlertPulse = (incomingAlertPulse + realDt * 4.5f).coerceAtMost(1f)
+        if (activeMode == GameMode.BOSS_RUSH) {
+            updateBossRushDirector(dt)
         } else {
-            incomingAlertPulse = (incomingAlertPulse - realDt * 2.5f).coerceAtLeast(0f)
-            if (incomingAlertPulse <= 0.01f) incomingAlert = ""
+            spawnDirector.update(elapsedSeconds.toFloat()) { kind, angle, dist, count ->
+                spawnWaveEvent(kind, angle, dist, count)
+            }
+            if (ArenaCurse.SWARM_CURSE in activeCurses) {
+                swarmCurseAccum += dt
+                if (swarmCurseAccum >= 11.5f) {
+                    swarmCurseAccum = 0f
+                    val ang = rng.nextFloat() * 6.28318f
+                    spawnWaveEvent(EnemyKind.SKULL1, ang, 17.5f, 3)
+                }
+            }
+            val upcoming = spawnDirector.peekUpcoming(elapsedSeconds.toFloat(), 2.8f)
+            if (upcoming.isNotEmpty()) {
+                incomingAlert = upcoming
+                incomingAlertPulse = (incomingAlertPulse + realDt * 4.5f).coerceAtMost(1f)
+            } else {
+                incomingAlertPulse = (incomingAlertPulse - realDt * 2.5f).coerceAtLeast(0f)
+                if (incomingAlertPulse <= 0.01f) incomingAlert = ""
+            }
+            maybeOfferWavePerk()
         }
-        maybeOfferWavePerk()
 
         updateTelegraphs(enemyDt)
         updateDaggers(dt)
@@ -949,6 +1049,13 @@ class GameSimulation(
         yaw -= frameInput.padLookX * padTurnRate * realDt
         pitch -= frameInput.padLookY * padTurnRate * realDt * ySign
         pitch = pitch.coerceIn(-1.46f, 1.46f)
+
+        // Subtle touch-only soft aim assist toward nearest enemy inside a tight ~10° cone
+        if (aimAssistEnabled && input.lastInputWasTouch &&
+            (frameInput.fireHeld || autoFireTouch || kotlin.math.abs(frameInput.lookDX) > 0.25f)
+        ) {
+            applySoftAimAssist(realDt)
+        }
 
         val cosPitch = cos(pitch)
         lookDir.set(-sin(yaw) * cosPitch, sin(pitch), -cos(yaw) * cosPitch).normalize()
@@ -1182,16 +1289,17 @@ class GameSimulation(
     }
 
     private fun fireVoidLance(dmgMult: Float) {
-        val pierce = 5 + perkCount(PerkType.PIERCING_SIGIL) * 2
+        val evolved = isWeaponEvolved(WeaponMode.VOID_LANCE)
+        val pierce = 5 + perkCount(PerkType.PIERCING_SIGIL) * 2 + (if (evolved) 3 else 0)
         spawnDagger(
             lookDir.x, lookDir.y, lookDir.z,
-            speed = 88f,
-            damage = (5.8f + powerTier * 1.4f) * dmgMult,
+            speed = if (evolved) 104f else 88f,
+            damage = (5.8f + powerTier * 1.4f + if (evolved) 2.6f else 0f) * dmgMult,
             isHoming = false,
             forceLight = true,
             weaponKind = WeaponMode.VOID_LANCE,
             pierceLeft = pierce,
-            hitRadius = 0.65f
+            hitRadius = if (evolved) 0.98f else 0.65f
         )
         audio.playShotgunShot(powerTier.coerceAtLeast(2))
         haptics?.shotgunKick()
@@ -1219,21 +1327,22 @@ class GameSimulation(
     }
 
     private fun fireReaperScythe(dmgMult: Float) {
-        val pierce = 8 + perkCount(PerkType.PIERCING_SIGIL) * 2
-        val blades = if (powerTier >= 3) 2 else 1
+        val evolved = isWeaponEvolved(WeaponMode.REAPER_SCYTHE)
+        val pierce = 8 + perkCount(PerkType.PIERCING_SIGIL) * 2 + (if (evolved) 4 else 0)
+        val blades = if (evolved) (if (powerTier >= 3) 3 else 2) else (if (powerTier >= 3) 2 else 1)
         for (i in 0 until blades) {
-            val spread = if (blades == 2) (i - 0.5f) * 0.22f else 0f
+            val spread = if (blades > 1) (i - (blades - 1) * 0.5f) * 0.22f else 0f
             spawnDagger(
                 lookDir.x + rightFlat.x * spread,
                 lookDir.y,
                 lookDir.z + rightFlat.z * spread,
-                speed = 38f,
-                damage = (3.4f + powerTier * 0.8f) * dmgMult,
+                speed = if (evolved) 43f else 38f,
+                damage = (3.4f + powerTier * 0.8f + if (evolved) 1.5f else 0f) * dmgMult,
                 isHoming = false,
                 forceLight = true,
                 weaponKind = WeaponMode.REAPER_SCYTHE,
                 pierceLeft = pierce,
-                hitRadius = 1.9f
+                hitRadius = if (evolved) 2.45f else 1.9f
             )
         }
         audio.playHomingShot()
@@ -1332,11 +1441,24 @@ class GameSimulation(
             lookDir.x + rightFlat.x * sx,
             lookDir.y + sy,
             lookDir.z + rightFlat.z * sx,
-            speed = 64f,
-            damage = 1.0f * dmgMult,
+            speed = if (isWeaponEvolved(WeaponMode.DAGGERS)) 74f else 64f,
+            damage = (if (isWeaponEvolved(WeaponMode.DAGGERS)) 1.35f else 1.0f) * dmgMult,
             isHoming = false,
-            forceLight = emitLight
+            forceLight = emitLight,
+            pierceLeft = if (isWeaponEvolved(WeaponMode.DAGGERS)) 1 else 0
         )
+        if (isWeaponEvolved(WeaponMode.DAGGERS) && spraySpawnCounter % 3 == 0) {
+            spawnDagger(
+                lookDir.x + rightFlat.x * (sx + 0.08f),
+                lookDir.y + sy,
+                lookDir.z + rightFlat.z * (sx + 0.08f),
+                speed = 70f,
+                damage = 1.05f * dmgMult,
+                isHoming = false,
+                forceLight = false,
+                pierceLeft = 1
+            )
+        }
         if (powerTier < 4 || spraySpawnCounter % 2 == 0) {
             audio.playSprayShot(powerTier)
         }
@@ -2475,6 +2597,7 @@ class GameSimulation(
             chronoActiveRemaining = 2.15f
             chronoCounterRemaining = 3.4f
             chronoFlash = 1.0f
+            runChronoDodges++
             val tideLvl = metaLevel(MetaUpgrade.BLOOD_TIDE)
             if (tideLvl > 0) bloodTideRemaining = 2.6f + tideLvl * 0.8f
             powerUpBanner = "CHRONO-UNIK! KONTRA +50%"
@@ -2592,9 +2715,17 @@ class GameSimulation(
         spawnSmokePlume(gx, gy, gz, if (gr.isCluster) 3 else 7, 0.28f, 0.20f, 0.18f, scale = if (gr.isCluster) 0.28f else 0.52f, speed = 4.2f)
         applyPlayerAoEDamage(gx, gy, gz, gr.blastRadius, gr.damage)
 
-        // Spawn 5 cluster sub-munitions on primary grenade detonation!
+        // Spawn cluster sub-munitions on primary grenade detonation (extra +3 when evolved!)
         if (!gr.isCluster) {
-            val count = 5
+            val evolved = isWeaponEvolved(WeaponMode.GRENADE_LAUNCHER)
+            if (evolved) {
+                spawnShockwave(gx, gz, maxRadius = 8.4f, speed = 18.5f, r = 1.0f, g = 0.52f, b = 0.14f, damage = gr.damage * 0.65f, isPlayerOwned = true)
+            }
+            if (frostSlowRemaining > 0f || gr.counterEmpowered) {
+                spawnShockwave(gx, gz, maxRadius = 7.4f, speed = 17.0f, r = 0.26f, g = 0.92f, b = 1.0f, damage = gr.damage * 0.45f, isPlayerOwned = true)
+                triggerSynergyBanner("SZOK TERMICZNY!")
+            }
+            val count = if (evolved) 8 else 5
             for (i in 0 until count) {
                 val sub = grenades[grenadeCursor]
                 grenadeCursor = (grenadeCursor + 1) % grenades.size
@@ -2607,7 +2738,7 @@ class GameSimulation(
                 sub.maxFuse = 0.68f
                 sub.bouncesLeft = 1
                 sub.damage = gr.damage * 0.52f
-                sub.blastRadius = 3.6f
+                sub.blastRadius = if (evolved) 4.2f else 3.6f
                 sub.r = gr.r; sub.g = (gr.g + 0.18f).coerceAtMost(1f); sub.b = gr.b
                 sub.trailAccum = 0f
                 sub.counterEmpowered = gr.counterEmpowered
@@ -3914,7 +4045,7 @@ class GameSimulation(
                 return
             }
 
-            val hitDamage = when (cause) {
+            val rawHitDamage = when (cause) {
                 DeathCause.CENTIPEDE,
                 DeathCause.GIGAPEDE,
                 DeathCause.ABOMINATION,
@@ -3928,7 +4059,13 @@ class GameSimulation(
                 DeathCause.SQUID -> 45
                 else -> 34
             }
+            val curseDmgMult = if (ArenaCurse.BLOOD_GLASS in activeCurses) 1.45f else 1.0f
+            val hitDamage = (rawHitDamage * activeDifficulty.enemyDmgMult * curseDmgMult).toInt().coerceAtLeast(15)
             playerHp = (playerHp - hitDamage).coerceAtLeast(0)
+            if (hasLastHitPos) {
+                pushDamageMarkerFromPos(lastHitFromX, lastHitFromZ, isExplosion = cause == DeathCause.KAMIKAZE || cause == DeathCause.SHOCKWAVE)
+                hasLastHitPos = false
+            }
             if (playerHp > 0) {
                 wardInvulnTimer = 1.05f
                 damageFlash = 1.0f
@@ -3968,9 +4105,13 @@ class GameSimulation(
         if (bestComboThisRun > 0) {
             onBestComboCandidate(bestComboThisRun)
         }
+        syncLegacyBestiaryCounts()
         val finalScore = currentRunScore()
-        val gemsEarnedThisRun = (totalGemsCollected - startingBonusGems).coerceAtLeast(0) + bossKills * 5
+        val baseGems = (totalGemsCollected - startingBonusGems).coerceAtLeast(0) + bossKills * 5
+        val mult = computeTotalGemMultiplier(activeMode, activeDifficulty, activeCurses)
+        val gemsEarnedThisRun = (baseGems * mult).toInt().coerceAtLeast(baseGems)
         lastGemsBankEarned = gemsEarnedThisRun
+        runFinishedToken++
         onRunFinished(
             RunRecord(
                 timeSeconds = elapsedSeconds,
@@ -3992,6 +4133,26 @@ class GameSimulation(
         if (comboCount > bestComboThisRun) {
             bestComboThisRun = comboCount
         }
+        // Advance weapon evolution progress for currently wielded weapon
+        val idx = activeWeapon.ordinal
+        weaponKillCounts[idx]++
+        val evoDef = WeaponEvolutions.forWeapon(activeWeapon)
+        if (!isWeaponEvolved(activeWeapon) && weaponKillCounts[idx] >= evoDef.killThreshold) {
+            evolvedWeaponMask = evolvedWeaponMask or (1 shl idx)
+            levelUpFlash = 1.0f
+            powerUpBanner = "EWOLUCJA: ${evoDef.evolvedName}!"
+            powerUpBannerPulse = 1.65f
+            audio.playLevelUpChord(4)
+            haptics?.levelUp()
+            spawnImpactRing(playerPos.x, playerPos.y - 0.5f, playerPos.z, 1.0f, 0.85f, 0.25f, 1.55f, 0.45f)
+            if (activeWeapon == WeaponMode.REAPER_SCYTHE) {
+                healPlayer(12)
+            }
+        }
+        if (chronoCounterRemaining > 0f && !isSynergyOnCooldown()) {
+            spawnShockwave(playerPos.x, playerPos.z, maxRadius = 6.2f, speed = 17f, r = 0.22f, g = 0.94f, b = 1.0f, damage = 4.2f, isPlayerOwned = true)
+            triggerSynergyBanner("WYBUCH KONTRY!")
+        }
         if (metaLevel(MetaUpgrade.BLOOD_TIDE) > 0 && comboCount % 4 == 0) {
             bloodTideRemaining = 2.2f + metaLevel(MetaUpgrade.BLOOD_TIDE) * 0.8f
         }
@@ -4001,6 +4162,134 @@ class GameSimulation(
         if (comboCount >= 10) {
             tryUnlockSkin(WeaponSkin.AMETHYST)
         }
+    }
+
+    private fun isWeaponEvolved(mode: WeaponMode): Boolean =
+        (evolvedWeaponMask and (1 shl mode.ordinal)) != 0
+
+    private fun isSynergyOnCooldown(): Boolean = activeSynergyPulse > 0.35f
+
+    private fun triggerSynergyBanner(label: String) {
+        activeSynergyText = label
+        activeSynergyPulse = 1.0f
+        runSynergyTriggers++
+    }
+
+    private fun onEnemyKilledCommon(kindName: String, x: Float, y: Float, z: Float) {
+        runBestiaryDelta[kindName] = (runBestiaryDelta[kindName] ?: 0) + 1
+        if (isWeaponEvolved(WeaponMode.REAPER_SCYTHE) && activeWeapon == WeaponMode.REAPER_SCYTHE) {
+            healPlayer(4)
+        }
+    }
+
+    private fun syncLegacyBestiaryCounts() {
+        fun put(key: String, value: Int) {
+            if (value > 0) runBestiaryDelta[key] = value
+        }
+        put("SKULL1", skull1Kills)
+        put("SKULL2", skull2Kills)
+        put("SQUID", squidKills)
+        put("CENTIPEDE", centipedeKills)
+        put("GIGAPEDE", gigapedeKills)
+        put("SPIDER", spiderKills)
+        put("CULTIST", cultistKills)
+        put("ABOMINATION", abominationKills)
+        put("KAMIKAZE", kamikazeKills)
+        put("ABYSS_KNIGHT", knightKills)
+        put("SHADOW_LEAPER", leaperKills)
+        put("NECRO_PRIEST", necroKills)
+        put("RUNIC_GOLEM", golemKills)
+        put("LASER_ARCHON", archonKills)
+        put("ARENA_BOSS", bossKills)
+    }
+
+    private fun pushDamageMarkerFromPos(x: Float, z: Float, isExplosion: Boolean) {
+        lastHitFromX = x
+        lastHitFromZ = z
+        hasLastHitPos = true
+        val dx = x - playerPos.x
+        val dz = z - playerPos.z
+        if (dx * dx + dz * dz < 0.04f) return
+        val fwd = dx * forwardFlat.x + dz * forwardFlat.z
+        val rgt = dx * rightFlat.x + dz * rightFlat.z
+        val relAngle = atan2(rgt, fwd)
+        dmgRelAngles[dmgMarkerCursor] = relAngle
+        dmgIntensities[dmgMarkerCursor] = 1.0f
+        dmgIsExplosion[dmgMarkerCursor] = isExplosion
+        dmgMarkerCursor = (dmgMarkerCursor + 1) % dmgIntensities.size
+    }
+
+    private fun updateBossRushDirector(dt: Float) {
+        var aliveBoss = false
+        for (b in tacticalSystem.bosses) {
+            if (b.active) { aliveBoss = true; break }
+        }
+        if (aliveBoss) {
+            incomingAlert = ""
+            incomingAlertPulse = 0f
+            return
+        }
+        bossRushBreatherTimer -= dt
+        incomingAlert = "KOLEJNY BOSS ZA ${bossRushBreatherTimer.coerceAtLeast(0f).toInt() + 1}s"
+        incomingAlertPulse = 0.85f
+        if (bossRushBreatherTimer <= 0f) {
+            val arch = spawnDirector.consumeNextBossArchetype()
+            val angle = rng.nextFloat() * 6.28318f
+            tacticalSystem.spawnBoss(cos(angle) * 15.5f, sin(angle) * 15.5f, angle, arch)
+            // Small escort to keep tension high
+            tacticalSystem.spawnKamikaze(cos(angle + 0.9f) * 17f, sin(angle + 0.9f) * 17f)
+            bossRushBreatherTimer = 3.2f
+        }
+    }
+
+    private fun applySoftAimAssist(realDt: Float) {
+        var bestDot = 0.982f // ~10.8° half-cone
+        var bestX = 0f
+        var bestY = 0f
+        var bestZ = 0f
+        var found = false
+
+        fun consider(x: Float, y: Float, z: Float) {
+            val dx = x - playerPos.x
+            val dy = y - playerPos.y
+            val dz = z - playerPos.z
+            val dSq = dx * dx + dy * dy + dz * dz
+            if (dSq < 4.0f || dSq > 36f * 36f) return
+            val invD = 1f / sqrt(dSq)
+            val cosP = cos(pitch)
+            val lx = -sin(yaw) * cosP
+            val ly = sin(pitch)
+            val lz = -cos(yaw) * cosP
+            val dot = (dx * lx + dy * ly + dz * lz) * invD
+            if (dot > bestDot) {
+                bestDot = dot
+                bestX = dx * invD
+                bestY = dy * invD
+                bestZ = dz * invD
+                found = true
+            }
+        }
+
+        for (b in tacticalSystem.bosses) if (b.active) consider(b.pos.x, b.pos.y, b.pos.z)
+        for (gl in tacticalSystem.golems) if (gl.active) consider(gl.coreWorld.x, gl.coreWorld.y, gl.coreWorld.z)
+        for (ar in tacticalSystem.archons) if (ar.active) consider(ar.pos.x, ar.pos.y, ar.pos.z)
+        for (kn in tacticalSystem.knights) if (kn.active) consider(kn.pos.x, kn.pos.y, kn.pos.z)
+        for (sq in squids) if (sq.active) consider(sq.crystalWorld.x, sq.crystalWorld.y, sq.crystalWorld.z)
+        for (sk in skulls2) if (sk.active) consider(sk.pos.x, sk.pos.y, sk.pos.z)
+        for (sk in skulls1) if (sk.active) consider(sk.pos.x, sk.pos.y, sk.pos.z)
+        for (cu in cultists) if (cu.active) consider(cu.pos.x, cu.pos.y, cu.pos.z)
+        for (lp in tacticalSystem.leapers) if (lp.active) consider(lp.pos.x, lp.pos.y, lp.pos.z)
+        for (nc in tacticalSystem.necros) if (nc.active) consider(nc.pos.x, nc.pos.y, nc.pos.z)
+        if (!found) return
+
+        val targetYaw = atan2(-bestX, -bestZ)
+        val targetPitch = kotlin.math.asin(bestY.coerceIn(-0.98f, 0.98f))
+        var dyaw = targetYaw - yaw
+        while (dyaw > PI.toFloat()) dyaw -= (2f * PI.toFloat())
+        while (dyaw < -PI.toFloat()) dyaw += (2f * PI.toFloat())
+        val pull = (realDt * 5.2f).coerceAtMost(0.22f)
+        yaw += dyaw * pull
+        pitch += (targetPitch - pitch) * (pull * 0.7f)
     }
 
     private fun tryUnlockSkin(skin: WeaponSkin) {
@@ -4265,7 +4554,29 @@ class GameSimulation(
             chronoCounterRemaining = chronoCounterRemaining,
             bloodTideRemaining = bloodTideRemaining,
             frostSlowRemaining = frostSlowRemaining,
-            grenadeCooldownRatio = (1f - grenadeCooldown / (if (overdriveRemaining > 0f) 0.42f else 0.85f)).coerceIn(0f, 1f)
+            grenadeCooldownRatio = (1f - grenadeCooldown / (if (overdriveRemaining > 0f) 0.42f else 0.85f)).coerceIn(0f, 1f),
+            evolvedWeaponMask = evolvedWeaponMask,
+            activeWeaponEvoProgress = (weaponKillCounts[activeWeapon.ordinal].toFloat() / WeaponEvolutions.forWeapon(activeWeapon).killThreshold.coerceAtLeast(1)).coerceIn(0f, 1f),
+            activeWeaponEvolvedName = if (isWeaponEvolved(activeWeapon)) WeaponEvolutions.forWeapon(activeWeapon).evolvedName else "",
+            activeModeLabel = activeMode.label,
+            activeDifficultyLabel = activeDifficulty.label,
+            curseGemMultiplier = computeTotalGemMultiplier(activeMode, activeDifficulty, activeCurses),
+            activeCurseCount = activeCurses.size,
+            damageMarkers = buildList {
+                for (i in dmgIntensities.indices) {
+                    if (dmgIntensities[i] > 0.02f) {
+                        add(DamageDirectionMarker(dmgRelAngles[i], dmgIntensities[i], dmgIsExplosion[i]))
+                    }
+                }
+            },
+            activeSynergyText = activeSynergyText,
+            activeSynergyPulse = activeSynergyPulse,
+            runBestiaryDelta = if (phase == GamePhase.DEAD) HashMap(runBestiaryDelta) else emptyMap(),
+            runEvolvedCount = Integer.bitCount(evolvedWeaponMask),
+            runChronoDodges = runChronoDodges,
+            runSynergyTriggers = runSynergyTriggers,
+            runBossesDefeated = bossKills,
+            runFinishedToken = runFinishedToken
         )
     }
 }

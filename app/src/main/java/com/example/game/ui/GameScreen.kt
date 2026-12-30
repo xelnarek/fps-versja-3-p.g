@@ -44,10 +44,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -174,13 +176,22 @@ private fun GameHudAndOverlays(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showSkinGallery by remember { mutableStateOf(false) }
     var showGemShop by remember { mutableStateOf(false) }
+    var showModeSelect by remember { mutableStateOf(false) }
+    var showCodex by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(hud.phase) {
         if (hud.phase != GamePhase.PAUSED) showSkinGallery = false
-        if (hud.phase == GamePhase.PLAYING) showGemShop = false
+        if (hud.phase == GamePhase.PLAYING) {
+            showGemShop = false
+            showModeSelect = false
+            showCodex = false
+        }
     }
 
-    BackHandler(enabled = (hud.phase == GamePhase.PLAYING || hud.phase == GamePhase.PAUSED) && !showSkinGallery && !showGemShop) {
+    BackHandler(
+        enabled = (hud.phase == GamePhase.PLAYING || hud.phase == GamePhase.PAUSED) &&
+            !showSkinGallery && !showGemShop && !showModeSelect && !showCodex
+    ) {
         if (hud.phase == GamePhase.PLAYING) {
             onReleasePointerCapture()
             viewModel.pauseGame()
@@ -398,6 +409,30 @@ private fun GameHudAndOverlays(
                     modifier = Modifier.padding(top = 4.dp)
                 )
 
+                WeaponEvolutionBadge(
+                    evolvedName = hud.activeWeaponEvolvedName,
+                    progress = hud.activeWeaponEvoProgress,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+
+                if (hud.activeSynergyPulse > 0.05f && hud.activeSynergyText.isNotEmpty()) {
+                    Text(
+                        text = "✦ ${hud.activeSynergyText}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFF33E2FF),
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .background(AbyssBlack.copy(alpha = 0.75f), RoundedCornerShape(2.dp))
+                            .border(1.dp, Color(0xFF33E2FF).copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag("hud_synergy_banner")
+                    )
+                }
+
                 // Multi-phase Cyclical Arena Boss HP Bar
                 if (hud.bossActive) {
                     BossHealthHudBar(
@@ -590,6 +625,21 @@ private fun GameHudAndOverlays(
                     modifier = Modifier.align(Alignment.Center)
                 )
 
+                DamageDirectionIndicator(
+                    markers = hud.damageMarkers,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+
+                if (settings.showFps) {
+                    FpsBadge(
+                        fps = hud.fps,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .safeDrawingPadding()
+                            .padding(top = 56.dp, end = 12.dp)
+                    )
+                }
+
                 MicroCrosshair(
                     hitPulse = hud.hitMarkerPulse,
                     weakPulse = hud.weakPointPulse,
@@ -683,7 +733,7 @@ private fun GameHudAndOverlays(
 
         // Title Overlay floating over live rotating 3D obsidian arena
         AnimatedVisibility(
-            visible = hud.phase == GamePhase.TITLE && !showGemShop,
+            visible = hud.phase == GamePhase.TITLE && !showGemShop && !showModeSelect && !showCodex,
             enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)),
             exit = fadeOut(tween(180)) + scaleOut(targetScale = 1.03f)
         ) {
@@ -716,6 +766,19 @@ private fun GameHudAndOverlays(
                         style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 6.sp),
                         color = InfernalEmber
                     )
+                    if (settings.equippedTitle.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "«${settings.equippedTitle}»",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = MonoFontFamily,
+                                letterSpacing = 1.6.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = InfernalGold,
+                            modifier = Modifier.testTag("title_equipped_title")
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
                     if (settings.bestTimeSeconds > 0.0) {
                         val bestMedal = MedalTier.fromSeconds(settings.bestTimeSeconds)
@@ -822,6 +885,56 @@ private fun GameHudAndOverlays(
                                 color = InfernalGold
                             )
                         }
+                        OutlinedButton(
+                            onClick = { showModeSelect = true },
+                            shape = RoundedCornerShape(2.dp),
+                            border = BorderStroke(1.dp, InfernalGold.copy(alpha = 0.78f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .background(ObsidianSurface.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+                                .testTag("title_modes_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = stringResource(R.string.title_btn_modes),
+                                tint = InfernalGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "${settings.selectedMode.shortLabel} · ${settings.selectedDifficulty.shortLabel}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = BoneIvory
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showCodex = true },
+                            shape = RoundedCornerShape(2.dp),
+                            border = BorderStroke(1.dp, HomingViolet.copy(alpha = 0.78f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .background(ObsidianSurface.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+                                .testTag("title_codex_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MenuBook,
+                                contentDescription = stringResource(R.string.title_btn_codex),
+                                tint = HomingViolet,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.title_btn_codex),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = BoneIvory
+                            )
+                        }
                     }
                 }
             }
@@ -866,7 +979,10 @@ private fun GameHudAndOverlays(
                 onPresetChange = viewModel::setTouchPreset,
                 onScaleChange = viewModel::setTouchScale,
                 onOpacityChange = viewModel::setTouchOpacity,
-                onVisibilityChange = viewModel::setTouchVisibility
+                onVisibilityChange = viewModel::setTouchVisibility,
+                onGraphicsQualityChange = viewModel::setGraphicsQuality,
+                onShowFpsChange = viewModel::setShowFps,
+                onAimAssistChange = viewModel::setAimAssistEnabled
             )
         }
 
@@ -1216,6 +1332,39 @@ private fun GameHudAndOverlays(
                 metaUpgrades = settings.metaUpgrades,
                 onPurchaseUpgrade = viewModel::purchaseMetaUpgrade,
                 onClose = { showGemShop = false }
+            )
+        }
+
+        // Game Mode, Difficulty & Arena Curses Selector
+        AnimatedVisibility(
+            visible = showModeSelect && hud.phase == GamePhase.TITLE,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
+        ) {
+            ModeSelectOverlay(
+                settings = settings,
+                onSelectMode = viewModel::setSelectedMode,
+                onSelectDifficulty = viewModel::setSelectedDifficulty,
+                onToggleCurse = viewModel::toggleCurse,
+                onPlayNow = {
+                    showModeSelect = false
+                    viewModel.startPlay()
+                    onRequestPointerCapture()
+                },
+                onDismiss = { showModeSelect = false }
+            )
+        }
+
+        // Bestiary & Achievements Codex Overlay
+        AnimatedVisibility(
+            visible = showCodex && hud.phase == GamePhase.TITLE,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
+        ) {
+            BestiaryAchievementsOverlay(
+                settings = settings,
+                onEquipTitle = viewModel::equipTitle,
+                onDismiss = { showCodex = false }
             )
         }
     }

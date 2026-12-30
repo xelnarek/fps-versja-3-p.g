@@ -45,7 +45,10 @@ internal interface TacticalCombatHost {
     fun applyFrostToPlayer()
     fun onBossDefeatedReward()
     fun onPlayerKilledBy(cause: DeathCause)
+    fun onPlayerHitFromPos(x: Float, z: Float, isExplosion: Boolean) {}
     fun onTacticalEnemyKilled(kind: EnemyKind, x: Float, y: Float, z: Float, affix: ElementalAffix)
+    val enemyHpMult: Float get() = 1f
+    val eliteAffixBonus: Float get() = 0f
 }
 
 /**
@@ -73,9 +76,9 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
     private fun rollAffix(): ElementalAffix {
         val wave = host.currentWave
-        if (wave < 2) return ElementalAffix.NONE
-        val chance = (0.18f + (wave - 2) * 0.08f).coerceAtMost(0.56f)
-        if (host.rng.nextFloat() > chance) return ElementalAffix.NONE
+        val baseChance = if (wave < 2) 0f else (0.18f + (wave - 2) * 0.08f).coerceAtMost(0.56f)
+        val chance = (baseChance + host.eliteAffixBonus).coerceAtMost(0.90f)
+        if (chance <= 0f || host.rng.nextFloat() > chance) return ElementalAffix.NONE
         return when (host.rng.nextInt(3)) {
             0 -> ElementalAffix.FIRE
             1 -> ElementalAffix.FROST
@@ -141,7 +144,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         k.active = true
         k.pos.set(x, 1.05f, z)
         k.vel.set(0f, 0f, 0f)
-        k.hp = 2.4f + host.currentWave * 0.25f
+        k.hp = (2.4f + host.currentWave * 0.25f) * host.enemyHpMult
         k.maxHp = k.hp
         k.radius = 0.78f
         k.telegraphTimer = 0.65f
@@ -161,7 +164,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         kn.active = true
         kn.pos.set(x, 1.35f, z)
         kn.vel.set(0f, 0f, 0f)
-        kn.hp = 16.5f + host.currentWave * 2.2f
+        kn.hp = (16.5f + host.currentWave * 2.2f) * host.enemyHpMult
         kn.maxHp = kn.hp
         kn.radius = 1.12f
         kn.telegraphTimer = 0.75f
@@ -183,7 +186,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         lp.active = true
         lp.pos.set(x, 0.95f, z)
         lp.vel.set(0f, 0f, 0f)
-        lp.hp = 4.5f + host.currentWave * 0.55f
+        lp.hp = (4.5f + host.currentWave * 0.55f) * host.enemyHpMult
         lp.maxHp = lp.hp
         lp.radius = 0.82f
         lp.telegraphTimer = 0.65f
@@ -205,7 +208,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         nc.pos.set(x, 2.65f, z)
         nc.orbitAngle = angle
         nc.orbitRadius = hypot(x, z).coerceIn(11.5f, 18.0f)
-        nc.hp = 11.5f + host.currentWave * 1.1f
+        nc.hp = (11.5f + host.currentWave * 1.1f) * host.enemyHpMult
         nc.maxHp = nc.hp
         nc.radius = 0.95f
         nc.telegraphTimer = 0.75f
@@ -225,7 +228,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         gl.active = true
         gl.pos.set(x, 1.65f, z)
         gl.vel.set(0f, 0f, 0f)
-        gl.hp = 26f + host.currentWave * 3.4f
+        gl.hp = (26f + host.currentWave * 3.4f) * host.enemyHpMult
         gl.maxHp = gl.hp
         gl.radius = 1.45f
         gl.telegraphTimer = 0.95f
@@ -248,7 +251,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         ar.pos.set(x, 3.1f, z)
         ar.orbitAngle = angle
         ar.orbitRadius = hypot(x, z).coerceIn(13.0f, 19.2f)
-        ar.hp = 10.5f + host.currentWave * 1.4f
+        ar.hp = (10.5f + host.currentWave * 1.4f) * host.enemyHpMult
         ar.maxHp = ar.hp
         ar.radius = 0.98f
         ar.telegraphTimer = 0.78f
@@ -275,7 +278,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         b.orbitAngle = angle
         b.spinAngle = 0f
         b.eyePulse = 0f
-        b.hp = 88f + host.currentWave * 18f
+        b.hp = (88f + host.currentWave * 18f) * host.enemyHpMult
         b.maxHp = b.hp
         b.radius = 2.1f
         b.telegraphTimer = 1.0f
@@ -377,6 +380,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
         }
 
         if (!killedByPlayer && k.pos.distanceSqTo(host.playerPos) <= rSq) {
+            host.onPlayerHitFromPos(k.pos.x, k.pos.z, isExplosion = true)
             host.onPlayerKilledBy(DeathCause.KAMIKAZE)
         }
     }
@@ -413,6 +417,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val hitR = kn.radius + GameConstants.PLAYER_HIT_RADIUS
             if (kn.isLethal && dist < hitR && kotlin.math.abs(p.y - kn.pos.y) < 1.8f) {
+                host.onPlayerHitFromPos(kn.pos.x, kn.pos.z, isExplosion = false)
                 host.onPlayerKilledBy(DeathCause.ABYSS_KNIGHT)
                 return
             }
@@ -485,6 +490,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
             val hitR = lp.radius + GameConstants.PLAYER_HIT_RADIUS
             if (lp.isLethal && lp.pos.distanceSqTo(p) < hitR * hitR) {
                 if (lp.affix == ElementalAffix.FROST) host.applyFrostToPlayer()
+                host.onPlayerHitFromPos(lp.pos.x, lp.pos.z, isExplosion = false)
                 host.onPlayerKilledBy(DeathCause.SHADOW_LEAPER)
                 return
             }
@@ -533,6 +539,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val hitR = nc.radius + GameConstants.PLAYER_HIT_RADIUS
             if (nc.isLethal && nc.pos.distanceSqTo(p) < hitR * hitR) {
+                host.onPlayerHitFromPos(nc.pos.x, nc.pos.z, isExplosion = false)
                 host.onPlayerKilledBy(DeathCause.NECRO_PRIEST)
                 return
             }
@@ -592,6 +599,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val hitR = gl.radius + GameConstants.PLAYER_HIT_RADIUS
             if (gl.isLethal && dist < hitR && kotlin.math.abs(p.y - gl.pos.y) < 2.2f) {
+                host.onPlayerHitFromPos(gl.pos.x, gl.pos.z, isExplosion = true)
                 host.onPlayerKilledBy(DeathCause.RUNIC_GOLEM)
                 return
             }
@@ -648,6 +656,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val hitR = ar.radius + GameConstants.PLAYER_HIT_RADIUS
             if (ar.isLethal && ar.pos.distanceSqTo(p) < hitR * hitR) {
+                host.onPlayerHitFromPos(ar.pos.x, ar.pos.z, isExplosion = false)
                 host.onPlayerKilledBy(DeathCause.LASER_ARCHON)
                 return
             }
@@ -822,6 +831,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
                     val dx = p.x - b.slamX
                     val dz = p.z - b.slamZ
                     if (dx * dx + dz * dz <= b.slamRadius * b.slamRadius && p.y <= 3.6f) {
+                        host.onPlayerHitFromPos(b.slamX, b.slamZ, isExplosion = true)
                         host.onPlayerKilledBy(DeathCause.ARENA_BOSS)
                         return
                     }
@@ -830,6 +840,7 @@ internal class TacticalEnemySystem(private val host: TacticalCombatHost) {
 
             val hitR = b.radius + GameConstants.PLAYER_HIT_RADIUS
             if (b.isLethal && b.pos.distanceSqTo(p) < hitR * hitR) {
+                host.onPlayerHitFromPos(b.pos.x, b.pos.z, isExplosion = false)
                 host.onPlayerKilledBy(DeathCause.ARENA_BOSS)
                 return
             }

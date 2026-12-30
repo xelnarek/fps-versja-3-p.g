@@ -176,4 +176,26 @@
     <string name="cause_shockwave">FALA UDERZENIOWA</string>
     <string name="cause_laser">WIĄZKA OTCHŁANI</string>
     <string name="controls_hint_v2">KB+M: WASD · SPACJA · SHIFT(UNIK) · LPM/PPM/E · 1-4/Q/F · R · ESC  |  PAD: LS/RS · RT · LT/X · LB/B · Y · A · START</string>
+    <string name="title_btn_modes">TRYBY I KLĄTWY</string>
+    <string name="title_btn_codex">BESTIARIUSZ / OSIĄG.</string>
+    <string name="modes_title">TRYB · TRUDNOŚĆ · KLĄTWY</string>
+    <string name="modes_section_mode">TRYB GRY</string>
+    <string name="modes_section_diff">POZIOM TRUDNOŚCI</string>
+    <string name="modes_section_curses">KLĄTWY ARENY (RYZYKO = KLEJNOTY)</string>
+    <string name="modes_total_mult">MNOŻNIK KLEJNOTÓW</string>
+    <string name="modes_daily_hint">Dzisiejsze wyzwanie używa stałego seeda i 2 aktywnych klątw.</string>
+    <string name="codex_tab_bestiary">BESTIARIUSZ</string>
+    <string name="codex_tab_achievements">OSIĄGNIĘCIA</string>
+    <string name="codex_weak_point">SŁABY PUNKT:</string>
+    <string name="codex_element">ŻYWIOŁ:</string>
+    <string name="codex_kills">POKONANO:</string>
+    <string name="codex_equip_title">ZAŁÓŻ TYTUŁ</string>
+    <string name="codex_equipped_title">AKTYWNY</string>
+    <string name="codex_clear_title">BEZ TYTUŁU</string>
+    <string name="codex_reward">NAGRODA</string>
+    <string name="settings_quality">JAKOŚĆ</string>
+    <string name="settings_fps">LICZNIK FPS</string>
+    <string name="settings_aim_assist">AIM ASSIST</string>
+    <string name="hud_evo_badge">EWOLUCJA</string>
+    <string name="hud_fps_label">FPS</string>
 </resources>

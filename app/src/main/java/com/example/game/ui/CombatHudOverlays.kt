@@ -36,10 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.data.DamageDirectionMarker
 import com.example.game.data.RunRank
 import com.example.game.data.ThreatMarker
 import com.example.ui.theme.AbyssBlack
@@ -812,5 +816,113 @@ private fun StatusPill(text: String, accent: Color, tag: String) {
             .testTag(tag)
     )
 }
+
+@Composable
+fun DamageDirectionIndicator(
+    markers: List<DamageDirectionMarker>,
+    modifier: Modifier = Modifier
+) {
+    if (markers.isEmpty()) return
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("hud_damage_direction_indicator")
+    ) {
+        val diameter = kotlin.math.min(size.width, size.height) * 0.44f
+        val topLeft = Offset((size.width - diameter) * 0.5f, (size.height - diameter) * 0.5f)
+        val arcSize = Size(diameter, diameter)
+        val baseStroke = 6.dp.toPx()
+        for (m in markers) {
+            if (m.intensity <= 0.02f) continue
+            // Compose drawArc uses 0 deg = 3 o'clock, -90 deg = top (straight ahead)
+            val centerDeg = Math.toDegrees(m.relAngleRad.toDouble()).toFloat() - 90f
+            val sweep = if (m.isExplosion) 46f else 30f
+            val color = if (m.isExplosion) {
+                Color(1.0f, 0.56f, 0.14f, m.intensity.coerceIn(0f, 1f) * 0.92f)
+            } else {
+                Color(1.0f, 0.16f, 0.18f, m.intensity.coerceIn(0f, 1f) * 0.92f)
+            }
+            drawArc(
+                color = color,
+                startAngle = centerDeg - sweep * 0.5f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = baseStroke * (0.65f + m.intensity * 0.55f), cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
+@Composable
+fun FpsBadge(
+    fps: Int,
+    modifier: Modifier = Modifier
+) {
+    val accent = when {
+        fps >= 55 -> Color(0xFF4BFF8C)
+        fps >= 38 -> InfernalGold
+        else -> BloodGem
+    }
+    Text(
+        text = "$fps ${stringResource(R.string.hud_fps_label)}",
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = MonoFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        ),
+        color = accent,
+        modifier = modifier
+            .background(AbyssBlack.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+            .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .testTag("hud_fps_badge")
+    )
+}
+
+@Composable
+fun WeaponEvolutionBadge(
+    evolvedName: String,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val isEvolved = evolvedName.isNotEmpty()
+    val accent = if (isEvolved) InfernalGold else InfernalEmber
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .background(AbyssBlack.copy(alpha = 0.68f), RoundedCornerShape(2.dp))
+            .border(1.dp, accent.copy(alpha = if (isEvolved) 0.92f else 0.45f), RoundedCornerShape(2.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .testTag("hud_weapon_evo_badge")
+    ) {
+        Text(
+            text = if (isEvolved) "★ $evolvedName" else "${stringResource(R.string.hud_evo_badge)} ${(progress * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = MonoFontFamily,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = accent
+        )
+        if (!isEvolved) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 68.dp, max = 92.dp)
+                    .height(3.dp)
+                    .background(ObsidianSurface, RoundedCornerShape(1.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(InfernalEmber, RoundedCornerShape(1.dp))
+                )
+            }
+        }
+    }
+}
+
 
 

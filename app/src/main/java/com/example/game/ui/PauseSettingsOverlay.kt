@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.data.GameSettings
+import com.example.game.data.GraphicsQuality
 import com.example.game.data.HudSnapshot
 import com.example.game.data.TouchLayoutPreset
 import com.example.game.data.TouchVisibilityMode
@@ -101,6 +102,9 @@ fun PauseSettingsOverlay(
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onVisibilityChange: (TouchVisibilityMode) -> Unit,
+    onGraphicsQualityChange: (GraphicsQuality) -> Unit,
+    onShowFpsChange: (Boolean) -> Unit,
+    onAimAssistChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val muteText = stringResource(R.string.state_mute)
@@ -399,6 +403,51 @@ fun PauseSettingsOverlay(
                                 .fillMaxWidth()
                                 .testTag("resolution_mode_toggle")
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ChoiceChipBox(
+                                label = "${stringResource(R.string.settings_fps)}: ${stringResource(if (settings.showFps) R.string.state_on else R.string.state_off)}",
+                                selected = settings.showFps,
+                                onClick = { onShowFpsChange(!settings.showFps) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("show_fps_toggle")
+                            )
+                            ChoiceChipBox(
+                                label = "${stringResource(R.string.settings_aim_assist)}: ${stringResource(if (settings.aimAssistEnabled) R.string.state_on else R.string.state_off)}",
+                                selected = settings.aimAssistEnabled,
+                                onClick = { onAimAssistChange(!settings.aimAssistEnabled) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("aim_assist_toggle")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_quality),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AshBone,
+                                modifier = Modifier.padding(end = 2.dp)
+                            )
+                            GraphicsQuality.entries.forEach { q ->
+                                ChoiceChipBox(
+                                    label = q.shortLabel,
+                                    selected = settings.graphicsQuality == q,
+                                    onClick = { onGraphicsQualityChange(q) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("quality_${q.name.lowercase()}")
+                                )
+                            }
+                        }
                     }
                 }
 

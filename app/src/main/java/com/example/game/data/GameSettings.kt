@@ -53,6 +53,12 @@ data class ThreatMarker(
     val kind: Int // 0 = normal/skull, 1 = projectile, 2 = centipede/gigapede, 3 = abomination
 )
 
+data class DamageDirectionMarker(
+    val relAngleRad: Float,
+    val intensity: Float,
+    val isExplosion: Boolean
+)
+
 data class DeathBreakdown(
     val causeLabel: String = "",
     val totalKills: Int = 0,
@@ -194,7 +200,17 @@ data class GameSettings(
     val touchPreset: TouchLayoutPreset = TouchLayoutPreset.STANDARD,
     val touchScale: Float = 1.0f,
     val touchOpacity: Float = 0.68f,
-    val touchVisibility: TouchVisibilityMode = TouchVisibilityMode.AUTO
+    val touchVisibility: TouchVisibilityMode = TouchVisibilityMode.AUTO,
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH,
+    val showFps: Boolean = false,
+    val aimAssistEnabled: Boolean = true,
+    val selectedMode: GameMode = GameMode.SURVIVAL,
+    val selectedDifficulty: Difficulty = Difficulty.NORMAL,
+    val activeCurses: Set<ArenaCurse> = emptySet(),
+    val bestiaryKills: Map<String, Int> = emptyMap(),
+    val unlockedAchievements: Set<String> = emptySet(),
+    val equippedTitle: String = "",
+    val totalLifetimeKills: Int = 0
 )
 
 data class HudSnapshot(
@@ -279,7 +295,24 @@ data class HudSnapshot(
     val chronoCounterRemaining: Float = 0f,
     val bloodTideRemaining: Float = 0f,
     val frostSlowRemaining: Float = 0f,
-    val grenadeCooldownRatio: Float = 1f
+    val grenadeCooldownRatio: Float = 1f,
+    val fps: Int = 60,
+    val evolvedWeaponMask: Int = 0,
+    val activeWeaponEvoProgress: Float = 0f,
+    val activeWeaponEvolvedName: String = "",
+    val activeModeLabel: String = "PRZETRWANIE",
+    val activeDifficultyLabel: String = "NORMALNY",
+    val curseGemMultiplier: Float = 1f,
+    val activeCurseCount: Int = 0,
+    val damageMarkers: List<DamageDirectionMarker> = emptyList(),
+    val activeSynergyText: String = "",
+    val activeSynergyPulse: Float = 0f,
+    val runBestiaryDelta: Map<String, Int> = emptyMap(),
+    val runEvolvedCount: Int = 0,
+    val runChronoDodges: Int = 0,
+    val runSynergyTriggers: Int = 0,
+    val runBossesDefeated: Int = 0,
+    val runFinishedToken: Int = 0
 )
 
 class SettingsRepository(private val context: Context) {
@@ -309,6 +342,16 @@ class SettingsRepository(private val context: Context) {
         val TOUCH_SCALE = floatPreferencesKey("touch_scale")
         val TOUCH_OPACITY = floatPreferencesKey("touch_opacity")
         val TOUCH_VISIBILITY = stringPreferencesKey("touch_visibility_mode")
+        val GRAPHICS_QUALITY = stringPreferencesKey("graphics_quality")
+        val SHOW_FPS = booleanPreferencesKey("show_fps")
+        val AIM_ASSIST = booleanPreferencesKey("aim_assist_enabled")
+        val SELECTED_MODE = stringPreferencesKey("selected_game_mode")
+        val SELECTED_DIFFICULTY = stringPreferencesKey("selected_difficulty")
+        val ACTIVE_CURSES = stringPreferencesKey("active_arena_curses")
+        val BESTIARY_KILLS = stringPreferencesKey("bestiary_kills_v1")
+        val UNLOCKED_ACHIEVEMENTS = stringPreferencesKey("unlocked_achievements_v1")
+        val EQUIPPED_TITLE = stringPreferencesKey("equipped_title")
+        val TOTAL_LIFETIME_KILLS = intPreferencesKey("total_lifetime_kills")
     }
 
     val settingsFlow: Flow<GameSettings> = context.infernalDataStore.data
@@ -360,7 +403,20 @@ class SettingsRepository(private val context: Context) {
             touchPreset = preset,
             touchScale = (this[Keys.TOUCH_SCALE] ?: 1.0f).coerceIn(0.75f, 1.35f),
             touchOpacity = (this[Keys.TOUCH_OPACITY] ?: 0.68f).coerceIn(0.25f, 1.0f),
-            touchVisibility = vis
+            touchVisibility = vis,
+            graphicsQuality = GraphicsQuality.entries.firstOrNull { it.name == this[Keys.GRAPHICS_QUALITY] }
+                ?: GraphicsQuality.HIGH,
+            showFps = this[Keys.SHOW_FPS] ?: false,
+            aimAssistEnabled = this[Keys.AIM_ASSIST] ?: true,
+            selectedMode = GameMode.entries.firstOrNull { it.name == this[Keys.SELECTED_MODE] }
+                ?: GameMode.SURVIVAL,
+            selectedDifficulty = Difficulty.entries.firstOrNull { it.name == this[Keys.SELECTED_DIFFICULTY] }
+                ?: Difficulty.NORMAL,
+            activeCurses = decodeCurses(this[Keys.ACTIVE_CURSES]),
+            bestiaryKills = decodeBestiaryKills(this[Keys.BESTIARY_KILLS]),
+            unlockedAchievements = decodeStringSet(this[Keys.UNLOCKED_ACHIEVEMENTS]),
+            equippedTitle = this[Keys.EQUIPPED_TITLE] ?: "",
+            totalLifetimeKills = (this[Keys.TOTAL_LIFETIME_KILLS] ?: 0).coerceAtLeast(0)
         )
     }
 
@@ -467,6 +523,43 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordProgressionDelta(
+        killDelta: Map<String, Int>,
+        newAchievements: Set<String>
+    ): Int {
+        var bonusGems = 0
+        context.infernalDataStore.edit { prefs ->
+            if (killDelta.isNotEmpty()) {
+                val curBestiary = decodeBestiaryKills(prefs[Keys.BESTIARY_KILLS]).toMutableMap()
+                var addedTotal = 0
+                for ((k, v) in killDelta) {
+                    if (v > 0) {
+                        curBestiary[k] = (curBestiary[k] ?: 0) + v
+                        addedTotal += v
+                    }
+                }
+                prefs[Keys.BESTIARY_KILLS] = encodeBestiaryKills(curBestiary)
+                val prevTotal = (prefs[Keys.TOTAL_LIFETIME_KILLS] ?: 0).coerceAtLeast(0)
+                prefs[Keys.TOTAL_LIFETIME_KILLS] = prevTotal + addedTotal
+            }
+            if (newAchievements.isNotEmpty()) {
+                val curAch = decodeStringSet(prefs[Keys.UNLOCKED_ACHIEVEMENTS]).toMutableSet()
+                for (id in newAchievements) {
+                    if (curAch.add(id)) {
+                        val def = AchievementCatalog.byId(id)
+                        if (def != null) bonusGems += def.gemReward
+                    }
+                }
+                prefs[Keys.UNLOCKED_ACHIEVEMENTS] = encodeStringSet(curAch)
+                if (bonusGems > 0) {
+                    val curBank = (prefs[Keys.GEM_BANK] ?: 0).coerceAtLeast(0)
+                    prefs[Keys.GEM_BANK] = curBank + bonusGems
+                }
+            }
+        }
+        return bonusGems
+    }
+
     suspend fun updateSettings(transform: (GameSettings) -> GameSettings) {
         context.infernalDataStore.edit { prefs ->
             val next = transform(prefs.toSettings())
@@ -494,6 +587,16 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.TOUCH_SCALE] = next.touchScale.coerceIn(0.75f, 1.35f)
             prefs[Keys.TOUCH_OPACITY] = next.touchOpacity.coerceIn(0.25f, 1.0f)
             prefs[Keys.TOUCH_VISIBILITY] = next.touchVisibility.name
+            prefs[Keys.GRAPHICS_QUALITY] = next.graphicsQuality.name
+            prefs[Keys.SHOW_FPS] = next.showFps
+            prefs[Keys.AIM_ASSIST] = next.aimAssistEnabled
+            prefs[Keys.SELECTED_MODE] = next.selectedMode.name
+            prefs[Keys.SELECTED_DIFFICULTY] = next.selectedDifficulty.name
+            prefs[Keys.ACTIVE_CURSES] = encodeCurses(next.activeCurses)
+            prefs[Keys.BESTIARY_KILLS] = encodeBestiaryKills(next.bestiaryKills)
+            prefs[Keys.UNLOCKED_ACHIEVEMENTS] = encodeStringSet(next.unlockedAchievements)
+            prefs[Keys.EQUIPPED_TITLE] = next.equippedTitle
+            prefs[Keys.TOTAL_LIFETIME_KILLS] = next.totalLifetimeKills.coerceAtLeast(0)
         }
     }
 }
